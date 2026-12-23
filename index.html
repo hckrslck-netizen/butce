@@ -81,6 +81,7 @@
         </button>
       </div>
       <div class="sheet-body">
+        <div class="ocr-note" id="txOcrNote" hidden></div>
         <div class="seg" id="txTypeSeg" role="group" aria-label="Kayıt türü">
           <button type="button" class="seg-btn" data-type="expense" aria-pressed="true">Gider</button>
           <button type="button" class="seg-btn" data-type="income" aria-pressed="false">Gelir</button>
@@ -113,6 +114,23 @@
         <button type="submit" class="btn primary block" id="txSave">Kaydet</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ============ FİŞ OKUMA ============ -->
+  <dialog id="receiptDialog" class="sheet compact" aria-labelledby="receiptTitle">
+    <div class="sheet-in">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" id="receiptCancel" aria-label="Fiş okumayı iptal et">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="sheet-title" id="receiptTitle">Fiş Okunuyor</div>
+        <span class="head-spacer" aria-hidden="true"></span>
+      </div>
+      <div class="sheet-body" id="receiptBody"></div>
+      <div class="sheet-foot">
+        <button type="button" class="btn ghost block" id="receiptClose">İptal</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- ============ AY SEÇİCİ ============ -->
@@ -189,6 +207,7 @@
   </div>
 
   <input type="file" id="importFile" accept=".json,application/json" hidden>
+  <input type="file" id="receiptFile" accept="image/*" hidden>
 
   <script src="app.js"></script>
 </body>

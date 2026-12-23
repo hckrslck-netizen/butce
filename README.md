@@ -5,6 +5,7 @@ Sade, hızlı ve çevrimdışı çalışan gelir gider takibi. Uygulama değildi
 - Tüm kayıtlar **yalnızca cihazda** saklanır (sunucu, hesap, kayıt yoktur).
 - Açılışta **PIN** ile kilit; istenirsa **Face ID** ile tek dokunuşta açılış.
 - İlk açılıştan sonra **internetsiz** çalışır.
+- **Fişten Ekle:** fişin fotoğrafını çek; tutarı, tarihi ve işletme adını cihaz içi OCR ile okur, kategoriyi (Market, Yemek, Ulaşım…) otomatik seçer ve kayıt formunu doldurur. Fotoğraf hiçbir yere gönderilmez.
 - Yedekleme: JSON yedeği (Paylaş veya indir), CSV dışa aktarma, yedekten geri yükleme.
 
 ## Kurulum (iPhone)
@@ -30,7 +31,17 @@ Dosyaları değiştirip push'ladıktan sonra uygulamayı iki kez kapatıp açmak
 | `app.js` | Tüm mantık: veri, PIN, Face ID, yedekleme |
 | `sw.js` | Çevrimdışı önbellek (service worker) |
 | `manifest.json` | Ana ekrana ekleme bilgileri |
+| `vendor/tesseract/` | Fiş okuma motoru (Tesseract.js + Türkçe/İngilizce dil verisi); tamamı cihazda çalışır |
 | `icons/` | Uygulama ikonları |
+
+## Fişten Ekleme nasıl çalışır?
+
+1. Özet ekranında **Fişten Ekle**'ye dokun, fişin fotoğrafını çek veya galeriden seç.
+2. Fotoğraf cihazda gri tonlamaya çevrilip okunur (ilk kullanımda ~9 MB motor bir kez indirilir ve önbellekte kalır).
+3. Uygulama **genel toplam / ödenecek tutar** satırını, tarihi ve işletme adını arar; işletme adı ve fiş metnine göre kategoriyi seçer.
+4. Kayıt formu doldurulmuş olarak açılır; bilgileri kontrol edip **Kaydet**'e dokunursun.
+
+Fişten toplam okunamazsa form açılır ama tutar boş kalır; elle tamamlarsın.
 
 ## Gizlilik
 

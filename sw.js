@@ -1,5 +1,5 @@
 /* Bütçe — çevrimdışı önbellek (service worker) */
-const CACHE = 'butce-v1';
+const CACHE = 'butce-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,8 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
   './icons/favicon-32.png',
+  './vendor/tesseract/tesseract.min.js',
+  './vendor/tesseract/worker.min.js',
 ];
 
 self.addEventListener('install', (event) => {

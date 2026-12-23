@@ -12,7 +12,7 @@
   const DATA_KEY = 'butce.data.v1';
   const AUTH_KEY = 'butce.auth.v1';
   const TIP_KEY = 'butce.tip.v1';
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const PBKDF2_ITER = 150000;
   const MAX_AMOUNT = 999999999;           // kuruş: 9.999.999,99 ₺
   const MAX_NOTE = 120;
@@ -35,6 +35,9 @@
     trash: '<path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.8 12a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.8-12"/><path d="M10 11v6M14 11v6"/>',
     del: '<path d="M20 6H9.2a2 2 0 0 0-1.6.8L3 12l4.6 5.2a2 2 0 0 0 1.6.8H20a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z"/><path d="M16.2 9.6l-4.6 4.8M11.6 9.6l4.6 4.8"/>',
     faceid: '<path d="M4 8V6.5A2.5 2.5 0 0 1 6.5 4H8"/><path d="M16 4h1.5A2.5 2.5 0 0 1 20 6.5V8"/><path d="M20 16v1.5a2.5 2.5 0 0 1-2.5 2.5H16"/><path d="M8 20H6.5A2.5 2.5 0 0 1 4 17.5V16"/><path d="M9 9.2v1.6"/><path d="M15 9.2v1.6"/><path d="M9.2 15.2a4 4 0 0 0 5.6 0"/><path d="M12 10.2v2.9a.8.8 0 0 1-.8.8h-.7"/>',
+    camera: '<path d="M4.5 8.6A2.1 2.1 0 0 1 6.6 6.5h1.3l.9-1.5a1.4 1.4 0 0 1 1.2-.7h4a1.4 1.4 0 0 1 1.2.7l.9 1.5h1.3a2.1 2.1 0 0 1 2.1 2.1v8.3a2.1 2.1 0 0 1-2.1 2.1H6.6a2.1 2.1 0 0 1-2.1-2.1z"/><circle cx="12" cy="12.6" r="3.3"/>',
+    check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.2"/>',
   };
   function icon(name, cls = '') {
     return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -45,6 +48,7 @@
      ------------------------------------------------------------ */
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pad2 = (n) => String(n).padStart(2, '0');
   const today = () => new Date();
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -959,6 +963,7 @@
         </div>
       </div>
       <button type="button" class="btn primary block btn-add" data-act="open-add">${icon('plus')}<span>Yeni Kayıt Ekle</span></button>
+      <button type="button" class="btn secondary block btn-receipt" data-act="receipt-open">${icon('camera')}<span>Fişten Ekle</span></button>
       <section class="section">
         <div class="section-head">
           <h2>Son hareketler</h2>
@@ -969,7 +974,7 @@
           : `<div class="list-card"><div class="empty">
               <div class="empty-ic" aria-hidden="true">🧾</div>
               <div class="empty-title">Bu ay henüz kayıt yok</div>
-              <div class="empty-sub">İlk gelir veya giderini eklemek için yukarıdaki <strong>Yeni Kayıt Ekle</strong> düğmesine dokun.</div>
+              <div class="empty-sub">İlk gelir veya giderini eklemek için yukarıdaki <strong>Yeni Kayıt Ekle</strong> düğmesine, elinde fiş varsa <strong>Fişten Ekle</strong>\'ye dokun.</div>
             </div></div>`}
       </section>`;
   }
@@ -1017,8 +1022,9 @@
       return `<div class="list-card"><div class="empty">
         <div class="empty-ic" aria-hidden="true">🧾</div>
         <div class="empty-title">${MONTHS[m]} ${y} için kayıt yok</div>
-        <div class="empty-sub">Yeni bir gelir veya gider eklemek için + düğmesine dokun.</div>
+        <div class="empty-sub">Yeni bir gelir veya gider eklemek için + düğmesine dokun; fişten otomatik okumak istersen aşağıdaki bağlantıyı kullan.</div>
         <button type="button" class="btn primary" data-act="open-add">${icon('plus')}<span>Kayıt Ekle</span></button>
+        <div class="link-inline"><button type="button" class="link" data-act="receipt-open">veya fişten ekle</button></div>
       </div></div>`;
     }
     const groups = new Map();
@@ -1160,6 +1166,7 @@
      Kayıt ekle / düzenle sayfası
      ------------------------------------------------------------ */
   let draft = { id: null, type: 'expense', category: null, date: '', note: '' };
+  let draftOcr = null;   // fişten okuma bilgisi (yalnızca yeni kayıtta gösterilir)
 
   function showTxError(msg) {
     const el = $('#txErr');
@@ -1189,15 +1196,52 @@
     wrap.innerHTML = cats.map((c) => `<button type="button" class="chip ${draft.category === c.id ? 'on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${draft.category === c.id}"><span class="chip-emoji" aria-hidden="true">${esc(c.icon)}</span><span class="chip-name">${esc(c.name)}</span></button>`).join('');
   }
 
-  function openTxSheet(tx) {
+  function renderOcrNote() {
+    const el = $('#txOcrNote');
+    if (!el) return;
+    if (!draftOcr) { el.hidden = true; el.innerHTML = ''; el.classList.remove('warn'); return; }
+    const o = draftOcr;
+    let text;
+    if (o.amount != null) {
+      const bits = [`<strong>Toplam: ${fmtAmount(o.amount)}</strong>`];
+      if (o.date) { const d = parseISO(o.date); if (d) bits.push(`Tarih: ${d.getDate()}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`); }
+      if (o.merchant) bits.push(`Yer: ${esc(o.merchant)}`);
+      text = `Fişten okundu. ${bits.join(' · ')}. Bilgileri kontrol edip <strong>Kaydet</strong>\'e dokun.`;
+      if (o.categoryAuto) text += ' Kategori otomatik seçildi.';
+    } else {
+      text = o.merchant
+        ? `Fişten toplam tutarı okuyamadım. Yer <strong>${esc(o.merchant)}</strong> olarak algılandı; tutarı ve kategoriyi elle tamamlayıp kaydet.`
+        : 'Fişten toplam tutarı okuyamadım. Tutarı ve kategoriyi elle girip kaydet.';
+    }
+    el.classList.toggle('warn', o.amount == null);
+    el.innerHTML = `${icon(o.amount != null ? 'check' : 'info')}<span>${text}</span>`;
+    el.hidden = false;
+  }
+
+  function openTxSheet(tx, prefill = null) {
     const dlg = $('#txDialog');
     if (!dlg) return;
+    draftOcr = null;
     if (tx) {
       draft = { id: tx.id, type: tx.type, category: tx.category, date: parseISO(tx.date) ? tx.date : todayISO(), note: tx.note || '' };
       $('#txTitle').textContent = 'Kaydı Düzenle';
       $('#txSave').textContent = 'Değişiklikleri Kaydet';
       $('#txDelete').hidden = false;
       $('#txAmount').value = fmtInput(tx.amount);
+    } else if (prefill) {
+      // Fişten okunan bilgilerle yeni kayıt
+      draft = {
+        id: null,
+        type: 'expense',
+        category: prefill.category || null,
+        date: prefill.date && parseISO(prefill.date) ? prefill.date : todayISO(),
+        note: prefill.note || '',
+      };
+      draftOcr = prefill.ocr || null;
+      $('#txTitle').textContent = 'Fişten Yeni Kayıt';
+      $('#txSave').textContent = 'Kaydet';
+      $('#txDelete').hidden = true;
+      $('#txAmount').value = prefill.amount != null ? fmtInput(prefill.amount) : '';
     } else {
       draft = { id: null, type: 'expense', category: null, date: todayISO(), note: '' };
       $('#txTitle').textContent = 'Yeni Kayıt';
@@ -1207,12 +1251,19 @@
     }
     $('#txNote').value = draft.note;
     $('#txDate').value = draft.date;
+    renderOcrNote();
     hideTxError();
     renderTypeSeg();
     renderCatChips();
     const body = $('#txDialog .sheet-body');
     if (body) body.scrollTop = 0;
     openSheet(dlg);
+  }
+
+  /** Fişten okunan tutar vb. değişince "fişten okundu" notu artık güncel değilse gizle */
+  function refreshOcrNoteAfterEdit(what) {
+    if (!draftOcr) return;
+    if (what === 'type' && draft.type !== 'expense') { draftOcr = null; renderOcrNote(); }
   }
 
   function finishTxSheet(dateStr) {
@@ -1610,6 +1661,561 @@
   }
 
   /* ------------------------------------------------------------
+     FİŞTEN EKLEME (cihaz içi OCR — hiçbir fotoğraf dışarı gönderilmez)
+     ------------------------------------------------------------ */
+  const OCR_BASE = './vendor/tesseract/';
+  const OCR_MAX_DIM = 1600;
+
+  const OCR_TEXT = {
+    'loading tesseract core': 'Okuma motoru yükleniyor',
+    'initializing tesseract': 'Motor hazırlanıyor',
+    'loading language traineddata': 'Dil verisi yükleniyor',
+    'initializing api': 'Motor başlatılıyor',
+    'recognizing text': 'Fiş okunuyor',
+  };
+
+  // Bölüm → ağırlık aralığı (ilerleme çubuğu için)
+  function ocrPercent(status, progress) {
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    if (status === 'recognizing text') return 60 + Math.round(p * 40);
+    if (status === 'initializing api') return 48 + Math.round(p * 12);
+    if (status === 'loading language traineddata') return 22 + Math.round(p * 26);
+    if (status === 'initializing tesseract') return 16 + Math.round(p * 6);
+    if (status === 'loading tesseract core') return 4 + Math.round(p * 12);
+    return null;
+  }
+
+  const ocr = {
+    scriptPromise: null,
+    worker: null,
+    workerPromise: null,
+    job: null,            // { id, cancelled, objectUrl, file }
+    onProgress: null,     // (statusText, percent|null) => void
+
+    loadScript() {
+      if (window.Tesseract) return Promise.resolve(window.Tesseract);
+      if (this.scriptPromise) return this.scriptPromise;
+      this.scriptPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = OCR_BASE + 'tesseract.min.js';
+        s.async = true;
+        s.onload = () => { if (window.Tesseract) resolve(window.Tesseract); else { this.scriptPromise = null; reject(new Error('ocr-script')); } };
+        s.onerror = () => { this.scriptPromise = null; s.remove(); reject(new Error('ocr-script')); };
+        document.head.appendChild(s);
+      });
+      return this.scriptPromise;
+    },
+
+    async getWorker() {
+      if (this.worker) return this.worker;
+      if (this.workerPromise) return this.workerPromise;
+      const self = this;
+      this.workerPromise = (async () => {
+        await self.loadScript();
+        const T = window.Tesseract;
+        if (!T || typeof T.createWorker !== 'function') throw new Error('ocr-script');
+        const w = await T.createWorker(['tur', 'eng'], 1, {
+          workerPath: OCR_BASE + 'worker.min.js',
+          corePath: OCR_BASE + 'core',
+          langPath: OCR_BASE + 'lang',
+          workerBlobURL: false,   // aynı kaynaklı worker: service worker önbelleği (çevrimdışı OCR) için gerekli
+          logger: (m) => {
+            if (!m || !self.onProgress) return;
+            const text = OCR_TEXT[m.status] || 'Hazırlanıyor';
+            const pct = ocrPercent(m.status, m.progress);
+            self.onProgress(text, pct);
+          },
+          errorHandler: (e) => { self._lastWorkerError = e; },
+        });
+        self.worker = w;
+        self._loadedOnce = true;
+        return w;
+      })();
+      try {
+        return await this.workerPromise;
+      } catch (e) {
+        this.workerPromise = null;
+        throw e;
+      }
+    },
+
+    async terminate() {
+      const w = this.worker;
+      this.worker = null;
+      this.workerPromise = null;
+      if (w) { try { await w.terminate(); } catch (_) { /* yoksay */ } }
+    },
+  };
+
+  /** Fotoğrafı küçültüp gri tonlamalı + kontrastı artırılmış tuvale çevirir */
+  async function prepareReceiptCanvas(file) {
+    let src = null;
+    let w = 0, h = 0;
+    let objectUrl = null;
+    try {
+      if (typeof createImageBitmap === 'function') {
+        src = await createImageBitmap(file);
+        w = src.width; h = src.height;
+      }
+    } catch (_) { src = null; }
+    if (!src) {
+      objectUrl = URL.createObjectURL(file);
+      try {
+        src = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = () => reject(new Error('image-decode'));
+          im.src = objectUrl;
+        });
+        w = src.naturalWidth; h = src.naturalHeight;
+      } finally {
+        if (objectUrl) { setTimeout(() => URL.revokeObjectURL(objectUrl), 5000); objectUrl = null; }
+      }
+    }
+    if (!w || !h) throw new Error('image-decode');
+    const scale = Math.min(1, OCR_MAX_DIM / Math.max(w, h));
+    const cw = Math.max(1, Math.round(w * scale));
+    const ch = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.drawImage(src, 0, 0, cw, ch);
+    if (src.close) { try { src.close(); } catch (_) { /* yoksay */ } }
+
+    // Gri ton + otomatik kontrast (fiş fotoğraflarında okumayı belirgin artırır)
+    const id = ctx.getImageData(0, 0, cw, ch);
+    const d = id.data;
+    const hist = new Uint32Array(256);
+    const n = cw * ch;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      d[i] = d[i + 1] = d[i + 2] = g;
+      hist[g]++;
+    }
+    const loTarget = n * 0.02, hiTarget = n * 0.98;
+    let acc = 0, lo = 0, hi = 255;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= loTarget) { lo = v; break; } }
+    acc = 0;
+    for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= n - hiTarget) { hi = v; break; } }
+    // Yalnızca gerçekten gerilecek bir aralık varsa uygula.
+    // (Çoğunluğu beyaz, az yazılı fişlerde lo == hi == 255 çıkar; o durumda dokunma.)
+    const range = hi - lo;
+    if (range >= 40) {
+      const lut = new Uint8Array(256);
+      for (let v = 0; v < 256; v++) lut[v] = Math.max(0, Math.min(255, Math.round(((v - lo) * 255) / range)));
+      for (let i = 0; i < d.length; i += 4) { const g = lut[d[i]]; d[i] = d[i + 1] = d[i + 2] = g; }
+    }
+    ctx.putImageData(id, 0, 0);
+    return canvas;
+  }
+
+  /* ---------- Fiş metnini yorumlama ---------- */
+
+  // Yaygın OCR karışmalarını düzelt (yalnızca sayı olması gereken token'larda)
+  function fixDigits(s) {
+    return String(s).replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+  }
+  function isDigitishToken(tok) {
+    // En az bir rakam içermeli; yalnızca rakam, karışabilir harfler, ayraç ve para işareti kalmış olmalı
+    return /\d/.test(tok) && /^[0-9OoIl|SB.,]+$/.test(tok);
+  }
+  function amountFromToken(rawTok) {
+    let tok = String(rawTok || '').trim();
+    if (!tok) return null;
+    // Para işaretleri / yıldız / iki nokta / sonda TL
+    tok = tok.replace(/^[*:]+/, '').replace(/[*]+$/, '');
+    tok = tok.replace(/^(₺|TL)/i, '').replace(/(₺|TL)$/i, '');
+    tok = tok.replace(/^(₺|TL)/i, '').replace(/(₺|TL)$/i, '');
+    if (!tok) return null;
+    if (isDigitishToken(tok)) tok = fixDigits(tok);
+    if (!/^\d[\d.,]*$/.test(tok)) return null;
+    if (!/\d/.test(tok)) return null;
+    // Tarih / saat / uzun kod (VKN, barkod) olamaz
+    if (/^\d{2}[./]\d{2}[./]\d{2,4}$/.test(tok)) return null;
+    if (/^\d{2}:\d{2}/.test(tok)) return null;
+    if (/^\d{10,}$/.test(tok)) return null;
+    const digitsOnly = tok.replace(/[.,]/g, '');
+    if (digitsOnly.length > 9) return null;
+    const hasSep = /[.,]/.test(tok);
+    if (!hasSep) {
+      // Ayraçsız sayı: yalnızca 3-9 haneli, sıfırla başlamayan tam lira olabilir.
+      // ("3 ADET", "FIS NO: 004512", "TEL 444" gibi adet/kod/telefon parçalarını eler)
+      if (!/^[1-9]\d{2,8}$/.test(tok)) return null;
+    } else if (/^0\d/.test(tok)) {
+      return null;   // "0.xxx" biçimli kodlar (ör. 004.512) tutar değildir
+    }
+    const cents = parseAmount(tok);
+    if (cents == null || cents <= 0) return null;
+    if (cents > 100000000) return null;   // fiş için 1.000.000 ₺ üstü anlamsız
+    if (cents < 50) return null;           // 50 kuruş altını tutar sayma
+    return cents;
+  }
+  // Telefon, fiş no, tarih gibi satırların tamamında tutar aranmaz
+  const NO_AMOUNT_LINE = /^(tel|telefon|faks|fax|fis no|fatura no|belge no|vkn|tckn|mersis|tarih|saat|kasa no|kasa|sira no|sira|no|musteri no)(\b|\s|:)/;
+  function amountsInLine(line) {
+    const out = [];
+    let text = String(line || '').replace(/\u00a0/g, ' ');
+    if (NO_AMOUNT_LINE.test(norm(text.trim()))) return out;
+    // OCR'ın araya boşluk soktuğu sayıları birleştir: "282, 30" → "282,30", "1 500,00" → "1.500,00"
+    text = text.replace(/(\d)[.,]\s(\d{2})(?!\d)/g, '$1,$2');
+    text = text.replace(/\b(\d{1,3}) (\d{3})[,.](\d{2})\b/g, '$1.$2,$3');
+    const parts = text.split(/\s+/);
+    for (const raw of parts) {
+      if (!raw) continue;
+      // "1.250,50" yanında "TL" ayrı token olabilir: yoksay
+      if (/^(TL|₺|TRY|\*|\(|\)|\[|\]|-)$/i.test(raw)) continue;
+      // Parantez/iki nokta temizle: "(1.250,50)" ":1.250,50"
+      let tok = raw.replace(/^[([{]+/, '').replace(/[)\]},;:]+$/g, '');
+      if (!tok) continue;
+      // Sonda/başta TL veya ₺ varsa ayır: "1.250,50TL", "₺1.250,50"
+      const m = /^(₺|TL)?([0-9OoIl|SB.,*]+?)(₺|TL)?$/i.exec(tok);
+      if (!m) continue;
+      const core = m[2];
+      const cents = amountFromToken(core);
+      if (cents != null) out.push(cents);
+    }
+    return out;
+  }
+  function normKey(s) {
+    // Anahtar kelime eşleştirmesi için: küçük harf, Türkçe karakter sadeleştirme, 0→o, 1→l, 5→s, fazla boşluk
+    return norm(s).replace(/[0]/g, 'o').replace(/[1]/g, 'l').replace(/[5]/g, 's').replace(/\s+/g, ' ');
+  }
+
+  const TOTAL_STRONG = /(genel toplam|net toplam|toplam tutar|top ?\.? ?tutar|odenecek|tahsilat|yekun|grand total|total due|\btotal\b)/;
+  const TOTAL_PLAIN = /\b(toplam|top\.?|tutar)\b/;
+  const TOTAL_EXCLUDE = /(ara toplam|ara ?\.? ?toplam|kdv|vergi|nakit|kredi|para ustu|para ust|iade|indirim|iskonto|(^| )cek |komisyon|bahsis|siparis|urun toplam|adet toplam|onceki bakiye|devir)/;
+
+  function detectReceiptTotal(lines) {
+    const cands = [];
+    for (let i = 0; i < lines.length; i++) {
+      const k = normKey(lines[i]);
+      if (TOTAL_EXCLUDE.test(k)) continue;
+      let weight = 0;
+      if (TOTAL_STRONG.test(k)) weight = 3;
+      else if (TOTAL_PLAIN.test(k)) weight = 1;
+      if (!weight) continue;
+      // Tutarı önce aynı satırda, sonra sonraki 1-2 satırda ara (OCR bazen tutarı alt satıra atar)
+      let amount = null, usedNext = 0;
+      const sameLine = amountsInLine(lines[i]);
+      if (sameLine.length) amount = sameLine[sameLine.length - 1];
+      else {
+        for (let j = i + 1; j <= i + 2 && j < lines.length && usedNext < 2; j++) {
+          usedNext++;
+          const a = amountsInLine(lines[j]);
+          if (a.length) { amount = a[a.length - 1]; break; }
+        }
+      }
+      if (amount != null) cands.push({ weight, amount, line: lines[i], nextBudget: usedNext });
+    }
+    if (!cands.length) return null;
+    const bestW = Math.max(...cands.map((c) => c.weight));
+    const top = cands.filter((c) => c.weight === bestW);
+    // Aynı ağırlıkta birden fazla aday varsa en büyük tutarı al (ör. tekrarlanan toplam satırı)
+    top.sort((a, b) => b.amount - a.amount);
+    return { amount: top[0].amount, line: top[0].line };
+  }
+
+  function detectReceiptDate(lines) {
+    const now = new Date();
+    const maxYear = now.getFullYear() + 1;
+    let fallback = null;
+    for (const rawLine of lines) {
+      const line = fixDigits(rawLine.replace(/[Oo]/g, '0')).replace(/[Il|]/g, '1');
+      const k = normKey(rawLine);
+      const hasHint = /tarih|date/.test(k);
+      // gün.ay.yıl
+      let m;
+      const re1 = /(\d{1,2})\s*[.\/\-]\s*(\d{1,2})\s*[.\/\-]\s*(\d{2,4})/g;
+      while ((m = re1.exec(line))) {
+        let d = +m[1], mo = +m[2], y = +m[3];
+        if (y < 100) y += 2000;
+        if (y < 2015 || y > maxYear || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+        const dt = new Date(y, mo - 1, d);
+        if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) continue;
+        if (dt.getTime() > now.getTime() + 36 * 3600000) continue;
+        const iso = `${y}-${pad2(mo)}-${pad2(d)}`;
+        if (hasHint) return iso;
+        if (!fallback) fallback = iso;
+      }
+      // yıl.ay.gün
+      const re2 = /(\d{4})\s*[.\/\-]\s*(\d{1,2})\s*[.\/\-]\s*(\d{1,2})/g;
+      while ((m = re2.exec(line))) {
+        const y = +m[1], mo = +m[2], d = +m[3];
+        if (y < 2015 || y > maxYear || mo < 1 || mo > 12 || d < 1 || d > 31) continue;
+        const dt = new Date(y, mo - 1, d);
+        if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) continue;
+        if (dt.getTime() > now.getTime() + 36 * 3600000) continue;
+        const iso = `${y}-${pad2(mo)}-${pad2(d)}`;
+        if (hasHint) return iso;
+        if (!fallback) fallback = iso;
+      }
+    }
+    return fallback;
+  }
+
+  function detectMerchant(lines) {
+    const bad = /(fis|fiş|fatura|adisyon|hesap|yemek fi|tarih|saat|tel|telefon|vkn|tckn|mersis|vergi|adres|sokak|\bsok\b|cadde|\bcad\b|mahalle|ilce|www\.|http|\.com|\.tr\b|kasa|sayfa|musteri|müşteri|siparis|sipariş|antet|orijinal|kopya|toplam|tutar|kdv|nakit|kredi|para ustu)/i;
+    const candidates = [];
+    for (const raw of lines.slice(0, 10)) {
+      let s = String(raw || '').replace(/[|_=~`^]+/g, ' ').replace(/\s+/g, ' ').trim();
+      s = s.replace(/^[^A-Za-zÇĞİÖŞÜçğıöşü]+/, '').replace(/[^A-Za-zÇĞİÖŞÜçğıöşü0-9&.'\- ]+$/, '').trim();
+      if (s.length < 3 || s.length > 42) continue;
+      const letters = (s.match(/[A-Za-zÇĞİÖŞÜçğıöşü]/g) || []).length;
+      if (letters < 2 && !/^[A-Za-zÇĞİÖŞÜçğıöşü]\d{2,4}$/.test(s)) continue;   // "A101" gibi kısa markalar kabul
+      if (s.split(' ').length > 6) continue;
+      if (/\d{5,}/.test(s)) continue;                 // telefon, fiş no, tarih, tutar (A101 gibi markalar kalır)
+      if (/^\d/.test(s)) continue;
+      if (bad.test(s)) continue;
+      if (amountsInLine(s).length) continue;
+      candidates.push(s);
+      if (candidates.length >= 3) break;
+    }
+    if (!candidates.length) return '';
+    // İlk uygun satır genelde işletme adıdır; çok kısaysa (ör. "A.Ş.") sıradakini dene
+    const best = candidates.find((c) => c.replace(/\s/g, '').length >= 4) || candidates[0];
+    return best.slice(0, 60);
+  }
+
+  // İşletme/fiş metninden kategori tahmini (varsayılan kategori kimliklerine göre)
+  const RECEIPT_HINTS = [
+    ['market', ['migros', 'bim', 'a101', 'a 101', 'sok market', 'sok ', 'carrefour', 'sakarya market', 'file market', 'hakmar', 'macro', 'macromarket', 'tarim kredi', 'gross', 'pehlivan', 'altunbilek', 'onur market', 'seyhanlar', 'market', 'manav', 'kasap', 'sarkuteri', 'bakkal', 'kuruyemis', 'tansas', 'kipa', 'metro market', 'mopas', 'bizim toptan', 'sebze', 'meyve']],
+    ['yemek', ['restoran', 'restaurant', 'lokanta', 'kafe', 'cafe', 'kahve', 'starbucks', 'burger', 'mcdonald', 'dominos', 'pizza', 'kebap', 'kofte', 'doner', 'bufe', 'pastane', 'firin', 'simit', 'yemek', 'cay ', 'bistro', 'steak', 'sushi', 'kokorec', 'lahmacun', 'pide', 'tatli', 'dondurma', 'mado', 'baylan', 'kahve dunyasi', 'gloria jeans', 'espresso', 'kahvalti', 'corba', 'salata', 'tavuk']],
+    ['ulasim', ['akaryakit', 'petrol', 'benzin', 'opet', 'shell', 'aytemiz', 'totalenergies', 'park ', 'otopark', 'taksi', 'bitaksi', 'uber', 'marmaray', 'metro ', 'otobus', 'istanbulkart', 'ankarakart', 'ulastirma', 'otogar', 'havaalani', 'kopru', 'hgs', 'ogs', 'lastik', 'oto yikama', 'mazot', 'motorin']],
+    ['fatura', ['elektrik', 'dogalgaz', 'dogal gaz', 'internet', 'telekom', 'vodafone', 'turkcell', 'fatura', 'enerji', 'iski', 'igdas', 'botas', 'tedas', 'abonelik', 'superonline', 'turknet', 'millenicom', 'enerjisa', 'aydem', 'gediz', 'uludag elektrik', 'su fatura']],
+    ['saglik', ['eczane', 'ecz.', 'hastane', 'klinik', 'poliklinik', 'dis hastanesi', 'dis klinigi', 'saglik', 'tip merkezi', 'laboratuvar', 'optik', 'medikal', 'vitamin']],
+    ['eglence', ['sinema', 'cgv', 'cinemaximum', 'tiyatro', 'konser', 'playstation', 'steam', 'bilet', 'muze', 'bowling', 'lunapark', 'etkinlik', 'karaoke', 'oyun salonu', 'paribu']],
+    ['alisveris', ['zara', 'lcw', 'lc waikiki', 'h&m', 'defacto', 'koton', 'mavi', 'boyner', 'trendyol', 'hepsiburada', 'getir', 'mediamarkt', 'media markt', 'vatan bilgisayar', 'teknosa', 'apple', 'decathlon', 'giyim', 'ayakkabi', 'canta', ' magaza ', 'kozmetik', 'gratis', 'rossmann', 'watsons', 'sephora', 'elektronik', 'mobilya', 'ev tekstili', 'sportive', 'flo ', 'kigili', 'ipekyol', 'mango']],
+    ['egitim', ['kitap', 'kirtasiye', 'd&r', 'bkm kitap', 'universite', 'okul', 'kurs', 'sinav', 'yayin', 'fotokopi', 'defter', 'kalem', 'kirtas']],
+  ];
+
+  function keywordHit(text, kw) {
+    const t = ` ${text} `;
+    if (kw.includes(' ')) return t.includes(kw);
+    return t.includes(` ${kw} `) || t.includes(kw) && kw.length >= 6;
+  }
+
+  function detectReceiptCategory(text, merchant) {
+    const hay = ` ${norm(merchant || '')} ${norm(text)} `.replace(/\s+/g, ' ');
+    const cats = store.data.categories.expense || [];
+    if (!cats.length) return { id: null, auto: false };
+    const has = (id) => cats.some((c) => c.id === id);
+
+    // 1) Kullanıcının kendi kategori adı fişte geçiyorsa öncelik ver
+    let bestCustom = null, bestCustomScore = 0;
+    for (const c of cats) {
+      const name = norm(c.name).trim();
+      if (name.length < 4) continue;
+      if (name === 'diger') continue;
+      if (hay.includes(name)) { const sc = name.length; if (sc > bestCustomScore) { bestCustom = c.id; bestCustomScore = sc; } }
+    }
+    if (bestCustom) return { id: bestCustom, auto: true };
+
+    // 2) Yerleşik ipuçları
+    let best = null, bestScore = 0;
+    for (const [catId, kws] of RECEIPT_HINTS) {
+      if (!has(catId)) continue;
+      let score = 0;
+      for (const kw of kws) {
+        if (keywordHit(hay, kw)) score += Math.max(2, Math.min(6, kw.trim().length));
+      }
+      if (score > bestScore) { bestScore = score; best = catId; }
+    }
+    if (best) return { id: best, auto: true };
+
+    // 3) Eşleşme yoksa Diğer
+    if (has('diger')) return { id: 'diger', auto: false };
+    return { id: null, auto: false };
+  }
+
+  function parseReceipt(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
+    const fullText = lines.join('\n');
+    const total = detectReceiptTotal(lines);
+    const date = detectReceiptDate(lines);
+    const merchant = detectMerchant(lines);
+    const cat = detectReceiptCategory(fullText, merchant);
+    return {
+      amount: total ? total.amount : null,
+      date,
+      merchant,
+      category: cat.id,
+      categoryAuto: cat.auto,
+      lineCount: lines.length,
+      rawText: fullText,
+    };
+  }
+
+  /* ---------- Fiş okuma akışı ve arayüzü ---------- */
+
+  function renderReceiptDialog({ previewUrl, status, percent = null, error = null, canRetry = false }) {
+    const body = $('#receiptBody');
+    if (!body) return;
+    let html = '';
+    if (previewUrl) html += `<div class="receipt-preview"><img src="${esc(previewUrl)}" alt="Fiş fotoğrafı önizlemesi"></div>`;
+    if (error) {
+      html += `<div class="receipt-err" role="alert">${esc(error)}</div>`;
+      html += `<div class="receipt-actions">
+        ${canRetry ? `<button type="button" class="btn primary block" id="receiptRetry">Başka Bir Fotoğraf Dene</button>` : ''}
+        <button type="button" class="btn ghost block" data-close>Kapat</button>
+      </div>`;
+    } else {
+      const indeterminate = percent == null;
+      html += `<div class="receipt-box">
+        <div class="receipt-bar ${indeterminate ? 'indeterminate' : ''}"><span ${indeterminate ? '' : `style="width:${Math.max(3, Math.min(100, percent))}%"`}></span></div>
+        <div class="receipt-status"><span id="receiptStatusText">${esc(status || 'Hazırlanıyor')}</span>${indeterminate ? '' : `<span class="pct" id="receiptPct">%${percent}</span>`}</div>
+      </div>
+      <p class="receipt-hint" id="receiptHint">İlk kullanımda okuma motoru indirilir (~9 MB, bir kez). Sonraki fişler hızlı okunur ve internetsiz de çalışır.<br>Fotoğraf cihazından çıkmaz.</p>`;
+    }
+    body.innerHTML = html;
+  }
+
+  function updateReceiptProgress(status, percent) {
+    const st = $('#receiptStatusText');
+    const pct = $('#receiptPct');
+    const bar = $('#receiptBody .receipt-bar');
+    if (!st) return;
+    st.textContent = status;
+    if (percent == null) {
+      if (bar && !bar.classList.contains('indeterminate')) { bar.classList.add('indeterminate'); bar.firstElementChild.removeAttribute('style'); }
+      if (pct) pct.remove();
+      return;
+    }
+    if (bar) {
+      bar.classList.remove('indeterminate');
+      bar.firstElementChild.style.width = `${Math.max(3, Math.min(100, percent))}%`;
+    }
+    if (!pct) {
+      const row = st.parentElement;
+      const s = document.createElement('span'); s.className = 'pct'; s.id = 'receiptPct'; row.appendChild(s);
+    }
+    const el = $('#receiptPct'); if (el) el.textContent = `%${percent}`;
+    const hint = $('#receiptHint');
+    if (hint && percent > 12) hint.innerHTML = 'Fotoğraf cihazından çıkmaz; tüm okuma bu telefonda yapılır.';
+  }
+
+  function cancelReceiptJob(silent = false) {
+    const job = ocr.job;
+    if (!job) return;
+    job.cancelled = true;
+    ocr.job = null;
+    ocr.onProgress = null;
+    if (job.objectUrl) { try { URL.revokeObjectURL(job.objectUrl); } catch (_) { /* yoksay */ } }
+    if (!silent) closeSheet($('#receiptDialog'));
+    if (job.busy) ocr.terminate();   // süren tanıma işlemini durdur
+  }
+
+  function openReceiptPicker() {
+    const inp = $('#receiptFile');
+    if (!inp) return;
+    ignoreVisibilityUntil = Date.now() + 10 * 60 * 1000;
+    inp.value = '';
+    inp.click();
+  }
+
+  async function handleReceiptFile() {
+    ignoreVisibilityUntil = 0;
+    const inp = $('#receiptFile');
+    const file = inp && inp.files && inp.files[0];
+    if (inp) { try { inp.value = ''; } catch (_) { /* yoksay */ } }
+    if (!file) return;
+    if (!state.unlocked) return;   // kilitliyken fiş okuma başlatılmaz
+    if (!/^image\//.test(file.type || '') && !/\.(jpe?g|png|heic|heif|webp|bmp)$/i.test(file.name || '')) {
+      showToast('Lütfen bir fotoğraf seç (fişin fotoğrafı).', null, true);
+      return;
+    }
+    if (file.size > 30 * 1024 * 1024) { showToast('Fotoğraf çok büyük (30 MB üstü).', null, true); return; }
+
+    cancelReceiptJob(true);
+    const job = { id: Date.now(), cancelled: false, objectUrl: URL.createObjectURL(file), busy: false };
+    ocr.job = job;
+    ocr._loadedOnce = !!ocr.worker;
+
+    const dlg = $('#receiptDialog');
+    $('#receiptTitle').textContent = 'Fiş Okunuyor';
+    renderReceiptDialog({ previewUrl: job.objectUrl, status: 'Fotoğraf hazırlanıyor', percent: null });
+    openSheet(dlg);
+    await sleep(60);
+
+    try {
+      // 1) Görüntüyü hazırla
+      if (job.cancelled) return;
+      let canvas;
+      try {
+        canvas = await prepareReceiptCanvas(file);
+      } catch (e) {
+        throw Object.assign(new Error('image-decode'), { userMsg: 'Fotoğraf açılamadı. Farklı bir fotoğraf veya ekran görüntüsü dene.' });
+      }
+      if (job.cancelled) return;
+
+      // 2) Motoru getir + oku
+      job.busy = true;
+      if (!ocr.worker && !ocr.workerPromise) {
+        updateReceiptProgress(ocr._loadedOnce ? 'Okuma motoru hazırlanıyor' : 'Okuma motoru indiriliyor (ilk kullanımda ~1 dk)', null);
+      }
+      ocr.onProgress = (status, pct) => { if (!job.cancelled) updateReceiptProgress(status, pct); };
+      let worker;
+      try {
+        worker = await ocr.getWorker();
+      } catch (e) {
+        throw Object.assign(new Error('ocr-load'), { userMsg: 'Okuma motoru yüklenemedi. İnternet bağlantını kontrol edip tekrar dene. (İlk kullanımda bir kez indirilir.)' });
+      }
+      if (job.cancelled) return;
+      if (!ocr.onProgress) ocr.onProgress = (status, pct) => { if (!job.cancelled) updateReceiptProgress(status, pct); };
+
+      updateReceiptProgress('Fiş okunuyor', null);
+      let res;
+      try {
+        res = await worker.recognize(canvas);
+      } catch (e) {
+        if (job.cancelled) return;
+        // Worker çökmüş olabilir; bir sonraki deneme için sıfırla
+        ocr.terminate();
+        throw Object.assign(new Error('ocr-fail'), { userMsg: 'Fiş okunamadı. Fotoğrafa daha yakından, iyi ışıkta ve düz çekilmiş bir kareyle tekrar dene.' });
+      }
+      job.busy = false;
+      if (job.cancelled) return;
+      const text = (res && res.data && res.data.text) || '';
+      ocr.onProgress = null;
+
+      const parsed = parseReceipt(text);
+      ocr.job = null;
+      ocr.onProgress = null;
+
+      // 3) Sonucu göster → kayıt formunu önceden doldur
+      const ocrInfo = { amount: parsed.amount, date: parsed.date, merchant: parsed.merchant, categoryAuto: parsed.categoryAuto };
+      closeSheet(dlg);
+      const url = job.objectUrl;
+      job.objectUrl = null;
+      if (url) { try { URL.revokeObjectURL(url); } catch (_) { /* yoksay */ } }
+      if (!job.cancelled) {
+        openTxSheet(null, {
+          amount: parsed.amount,
+          category: parsed.category,
+          date: parsed.date,
+          note: parsed.merchant || '',
+          ocr: ocrInfo,
+        });
+        if (parsed.amount != null) showToast('Fiş okundu — bilgileri kontrol et');
+        else showToast('Fiş okundu ama toplamı bulamadım; tutarı elle gir.', null, true);
+      }
+    } catch (err) {
+      job.busy = false;
+      if (job.cancelled) return;
+      ocr.onProgress = null;
+      renderReceiptDialog({ previewUrl: job.objectUrl, error: err.userMsg || 'Fiş okunamadı. Tekrar dene.', canRetry: err.message !== 'image-decode' });
+    }
+  }
+
+  function retryReceipt() {
+    // Hatadan sonra yeni bir fotoğraf seçtir
+    cancelReceiptJob(true);
+    closeSheet($('#receiptDialog'));
+    openReceiptPicker();
+  }
+
+  /* ------------------------------------------------------------
      Olaylar
      ------------------------------------------------------------ */
   function wireEvents() {
@@ -1637,6 +2243,7 @@
         case 'month-next': { const d = addMonths(state.month.y, state.month.m, 1); setMonth(d.y, d.m); break; }
         case 'month-open': openMonthPicker(); break;
         case 'open-add': openTxSheet(null); break;
+        case 'receipt-open': openReceiptPicker(); break;
         case 'goto-tx': switchTab('hareketler'); break;
         case 'tx-edit': {
           const t = store.data.transactions.find((x) => x.id === el.dataset.id);
@@ -1714,6 +2321,7 @@
       if (draft.type !== b.dataset.type) {
         draft.type = b.dataset.type;
         draft.category = null;
+        refreshOcrNoteAfterEdit('type');
         renderTypeSeg();
         renderCatChips();
         hideTxError();
@@ -1782,6 +2390,24 @@
     if (importFile) {
       importFile.addEventListener('change', handleImportFile);
       importFile.addEventListener('cancel', () => { ignoreVisibilityUntil = 0; });
+    }
+
+    // Fişten ekleme
+    const receiptFile = $('#receiptFile');
+    if (receiptFile) {
+      receiptFile.addEventListener('change', handleReceiptFile);
+      receiptFile.addEventListener('cancel', () => { ignoreVisibilityUntil = 0; });
+    }
+    const receiptDialog = $('#receiptDialog');
+    if (receiptDialog) {
+      receiptDialog.addEventListener('cancel', () => { cancelReceiptJob(true); });
+      receiptDialog.addEventListener('close', () => { if (ocr.job) cancelReceiptJob(true); });
+      receiptDialog.addEventListener('click', (e) => {
+        if (e.target.closest('#receiptCancel') || e.target.closest('#receiptClose')) { cancelReceiptJob(); return; }
+        if (e.target.closest('#receiptRetry')) { retryReceipt(); return; }
+        if (e.target === receiptDialog && ocr.job) cancelReceiptJob();
+        else if (e.target.closest('[data-close]') && ocr.job) cancelReceiptJob(true);
+      });
     }
 
     // Tema değişince (sistem teması) durum çubuğu rengini güncelle

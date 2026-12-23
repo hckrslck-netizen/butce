@@ -577,6 +577,109 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; d
 .btn .ic { width: 21px; height: 21px; stroke-width: 2.2; }
 
 .btn-add { margin-top: 14px; height: 54px; }
+.btn.secondary {
+  background: var(--surface);
+  color: var(--primary);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--card-shadow);
+}
+.btn.secondary:active { background: var(--primary-soft); }
+.btn-receipt { margin-top: 10px; height: 50px; }
+.btn-receipt .ic { width: 22px; height: 22px; }
+.empty .link-inline { margin-top: 4px; }
+
+/* --- Fiş okuma --- */
+.ocr-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 6px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.ocr-note.warn { background: var(--expense-soft); }
+.ocr-note .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--primary); flex: none; }
+.ocr-note.warn .ic { color: var(--expense); }
+.ocr-note strong { font-weight: 700; }
+
+.receipt-preview {
+  margin-top: 4px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  height: 170px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.receipt-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.receipt-box {
+  margin-top: 14px;
+  padding: 14px 15px 15px;
+  border-radius: 18px;
+  background: var(--surface-2);
+}
+.receipt-bar {
+  height: 7px;
+  border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+}
+.receipt-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 99px;
+  background: var(--primary);
+  transition: width .3s ease;
+}
+.receipt-bar.indeterminate span {
+  width: 38%;
+  animation: receiptSlide 1.3s ease-in-out infinite;
+}
+@keyframes receiptSlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+.receipt-status {
+  margin-top: 10px;
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--text);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.receipt-status .pct { color: var(--primary); font-variant-numeric: tabular-nums; }
+.receipt-hint {
+  margin: 12px 4px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-align: center;
+}
+.receipt-err {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--expense-soft);
+  color: var(--expense);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+}
+.receipt-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 
 /* --- Bölümler ve listeler --- */
 .section { margin-top: 24px; }
