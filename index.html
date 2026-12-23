@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bütçe — Gelir Gider</title>
+  <meta name="description" content="Sade gelir gider takibi. Kayıtlar yalnızca cihazında saklanır.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f4f7">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Bütçe">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ KİLİT EKRANI ============ -->
+  <section id="lockScreen" class="lock" aria-label="Kilit ekranı">
+    <div class="lock-inner">
+      <div class="lock-brand">
+        <div class="lock-logo" aria-hidden="true">₺</div>
+        <h1>Bütçe</h1>
+        <p class="lock-sub" id="lockSub"></p>
+      </div>
+      <div id="lockBody"></div>
+    </div>
+  </section>
+
+  <!-- ============ UYGULAMA ============ -->
+  <div id="app" hidden>
+    <main id="view" class="view"></main>
+
+    <button id="fab" class="fab" type="button" aria-label="Yeni kayıt ekle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+
+    <nav class="tabbar" aria-label="Bölümler">
+      <div class="tabbar-inner">
+        <button class="tab" type="button" data-tab="ozet" aria-label="Özet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 7H5a2 2 0 0 1 0-4h13v4"/>
+            <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z"/>
+            <circle cx="16.5" cy="13" r="1.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Özet</span>
+        </button>
+        <button class="tab" type="button" data-tab="hareketler" aria-label="Hareketler">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 6h13M8 12h13M8 18h13"/>
+            <circle cx="3.6" cy="6" r="1.2" fill="currentColor" stroke="none"/>
+            <circle cx="3.6" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+            <circle cx="3.6" cy="18" r="1.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Hareketler</span>
+        </button>
+        <button class="tab" type="button" data-tab="ayarlar" aria-label="Ayarlar">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>
+          </svg>
+          <span>Ayarlar</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- ============ KAYIT EKLE / DÜZENLE ============ -->
+  <dialog id="txDialog" class="sheet" aria-labelledby="txTitle">
+    <form id="txForm" class="sheet-in" novalidate autocomplete="off">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Kapat">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="sheet-title" id="txTitle">Yeni Kayıt</div>
+        <button type="button" class="icon-btn danger" id="txDelete" aria-label="Kaydı sil" hidden>
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.8 12a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8l.8-12"/><path d="M10 11v6M14 11v6"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <div class="seg" id="txTypeSeg" role="group" aria-label="Kayıt türü">
+          <button type="button" class="seg-btn" data-type="expense" aria-pressed="true">Gider</button>
+          <button type="button" class="seg-btn" data-type="income" aria-pressed="false">Gelir</button>
+        </div>
+
+        <div class="amount-box" data-type="expense">
+          <input id="txAmount" class="amount-input" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0" aria-label="Tutar" maxlength="14">
+          <span class="amount-cur" aria-hidden="true">₺</span>
+        </div>
+
+        <div class="field">
+          <div class="field-label">Kategori</div>
+          <div class="cat-chips" id="txCats" role="group" aria-label="Kategori"></div>
+        </div>
+
+        <div class="field-row">
+          <div class="field date-field">
+            <label class="field-label" for="txDate">Tarih</label>
+            <input id="txDate" class="input" type="date" required>
+          </div>
+          <div class="field grow">
+            <label class="field-label" for="txNote">Açıklama <span class="opt">(isteğe bağlı)</span></label>
+            <input id="txNote" class="input" type="text" maxlength="120" placeholder="Örn. haftalık market" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
+          </div>
+        </div>
+
+        <div class="form-err" id="txErr" role="alert" hidden></div>
+      </div>
+      <div class="sheet-foot">
+        <button type="submit" class="btn primary block" id="txSave">Kaydet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ AY SEÇİCİ ============ -->
+  <dialog id="monthDialog" class="sheet compact" aria-labelledby="monthTitle">
+    <div class="sheet-in">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Kapat">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="sheet-title" id="monthTitle">Ay Seç</div>
+        <span class="head-spacer" aria-hidden="true"></span>
+      </div>
+      <div class="sheet-body">
+        <div class="year-nav">
+          <button type="button" class="year-arrow" data-year="-1" aria-label="Önceki yıl">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <span id="yearLabel">2026</span>
+          <button type="button" class="year-arrow" data-year="1" aria-label="Sonraki yıl">
+            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="month-grid" id="monthGrid"></div>
+        <button type="button" class="btn ghost block" id="monthToday">Bu aya dön</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============ PIN DEĞİŞTİR ============ -->
+  <dialog id="pinDialog" class="sheet compact" aria-labelledby="pinTitle">
+    <div class="sheet-in">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Kapat">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="sheet-title" id="pinTitle">PIN'i Değiştir</div>
+        <span class="head-spacer" aria-hidden="true"></span>
+      </div>
+      <div class="sheet-body" id="pinBody"></div>
+    </div>
+  </dialog>
+
+  <!-- ============ KATEGORİ EKLE ============ -->
+  <dialog id="catDialog" class="sheet compact" aria-labelledby="catTitle">
+    <form id="catForm" class="sheet-in" novalidate autocomplete="off">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="Kapat">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="sheet-title" id="catTitle">Yeni Kategori</div>
+        <span class="head-spacer" aria-hidden="true"></span>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label class="field-label" for="catName">Kategori adı</label>
+          <input id="catName" class="input" type="text" maxlength="24" placeholder="Örn. Evcil hayvan" autocomplete="off" enterkeyhint="done">
+        </div>
+        <div class="field">
+          <div class="field-label">Simge</div>
+          <div class="emoji-grid" id="catEmojis" role="group" aria-label="Simge seç"></div>
+        </div>
+        <div class="form-err" id="catErr" role="alert" hidden></div>
+      </div>
+      <div class="sheet-foot">
+        <button type="submit" class="btn primary block">Kategori Ekle</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ BİLDİRİM ============ -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+    <span id="toastMsg"></span>
+    <button type="button" id="toastBtn" hidden></button>
+  </div>
+
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+
+  <script src="app.js"></script>
+</body>
+</html>
