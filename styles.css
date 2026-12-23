@@ -859,6 +859,153 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; d
 .day-sum.pos { color: var(--income); }
 .movements-list .empty { padding-top: 30px; }
 
+/* --- Hareketler: görünüm seçici (Liste / Açıklama / Kategori) --- */
+.mov-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  margin-bottom: 10px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.mov-seg-btn {
+  height: 38px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.mov-seg-btn:active { opacity: .75; }
+.mov-seg-btn.on {
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04);
+}
+.scope-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scope-chip {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  flex: none;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.scope-chip:active { opacity: .75; }
+.scope-chip.on {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.scope-note {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scope-row + .month-nav { margin-top: 10px; }
+
+/* --- Gruplu görünüm --- */
+.grp-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+}
+.grp-card + .grp-card { margin-top: 12px; }
+.grp-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px 11px 13px;
+  text-align: left;
+  background: transparent;
+  transition: background .12s ease;
+}
+.grp-head:active { background: var(--surface-2); }
+.grp-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  line-height: 1;
+  flex: none;
+  background: var(--surface-2);
+}
+.grp-ic.expense { background: var(--expense-soft); }
+.grp-ic.income { background: var(--income-soft); }
+.grp-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.grp-title {
+  font-size: 15.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grp-sub {
+  font-size: 12.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.grp-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.grp-amt {
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.grp-amt.pos { color: var(--income); }
+.grp-amt.neg { color: var(--expense); }
+.grp-chev {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform .18s ease;
+}
+.grp-chev .ic { width: 16px; height: 16px; }
+.grp-card.open .grp-chev { transform: rotate(-90deg); }
+.grp-rows { border-top: 1px solid var(--line); }
+.movements-list.grouped .grp-rows .tx { padding-left: 13px; }
+
 /* --- Üstte yüzen + düğmesi --- */
 .fab {
   position: fixed;

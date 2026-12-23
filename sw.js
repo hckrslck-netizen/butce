@@ -1,5 +1,5 @@
 /* Bütçe — çevrimdışı önbellek (service worker) */
-const CACHE = 'butce-v2';
+const CACHE = 'butce-v3';
 const ASSETS = [
   './',
   './index.html',

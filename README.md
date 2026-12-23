@@ -6,6 +6,7 @@ Sade, hızlı ve çevrimdışı çalışan gelir gider takibi. Uygulama değildi
 - Açılışta **PIN** ile kilit; istenirsa **Face ID** ile tek dokunuşta açılış.
 - İlk açılıştan sonra **internetsiz** çalışır.
 - **Fişten Ekle:** fişin fotoğrafını çek; tutarı, tarihi ve işletme adını cihaz içi OCR ile okur, kategoriyi (Market, Yemek, Ulaşım…) otomatik seçer ve kayıt formunu doldurur. Fotoğraf hiçbir yere gönderilmez.
+- **Gruplama (Hareketler):** *Liste* (güne göre), *Açıklama* (aynı açıklamalı kayıtlar tek grupta — ör. bütün "Selçuk"lar) ve *Kategori* (ör. bütün Market harcamaları) görünümleri; Tüm zamanlar / Bu ay kapsamı, grup toplamları, katlanır gruplar.
 - Yedekleme: JSON yedeği (Paylaş veya indir), CSV dışa aktarma, yedekten geri yükleme.
 
 ## Kurulum (iPhone)
@@ -42,6 +43,14 @@ Dosyaları değiştirip push'ladıktan sonra uygulamayı iki kez kapatıp açmak
 4. Kayıt formu doldurulmuş olarak açılır; bilgileri kontrol edip **Kaydet**'e dokunursun.
 
 Fişten toplam okunamazsa form açılır ama tutar boş kalır; elle tamamlarsın.
+
+## Gruplama nasıl çalışır? (Hareketler)
+
+- **Liste:** klasik gün gün görünüm (seçili ay).
+- **Açıklama:** aynı açıklamaya sahip kayıtlar tek kartta toplanır. Büyük/küçük harf ve boşluk farkı gözetilmez ("Selçuk", "selçuk", "SELÇUK" aynı grup). Açıklaması boş kayıtlar kategori adıyla gruplanır (ör. boş açıklamalı Market = "Market" grubu).
+- **Kategori:** aynı kategori (gelir/gider ayrı) tek kartta toplanır; grup simgesi kategorinin simgesidir.
+
+Her grup kartında kayıt sayısı ve net toplam (gelir − gider) görünür; karta dokununca kayıtlar açılır. **Tüm zamanlar** tüm ayları birlikte gruplar, **Bu ay** yalnızca seçili ayı. Görünüm ve kapsam tercihi cihazda hatırlanır.
 
 ## Gizlilik
 

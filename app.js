@@ -12,7 +12,10 @@
   const DATA_KEY = 'butce.data.v1';
   const AUTH_KEY = 'butce.auth.v1';
   const TIP_KEY = 'butce.tip.v1';
-  const APP_VERSION = '1.1.0';
+  const UI_KEY = 'butce.ui.v1';
+  const APP_VERSION = '1.2.0';
+  const MOV_MODES = ['list', 'desc', 'cat'];
+  const MOV_SCOPES = ['all', 'month'];
   const PBKDF2_ITER = 150000;
   const MAX_AMOUNT = 999999999;           // kuruş: 9.999.999,99 ₺
   const MAX_NOTE = 120;
@@ -374,9 +377,24 @@
     tab: 'ozet',
     month: { y: now0.getFullYear(), m: now0.getMonth() },
     search: '',
+    movMode: 'list',        // 'list' | 'desc' (açıklamaya göre) | 'cat' (kategoriye göre)
+    movScope: 'all',        // 'all' (tüm zamanlar) | 'month' (seçili ay) — yalnızca gruplu görünümde
+    expandedGroups: new Set(),
     unlocked: false,
     scroll: { ozet: 0, hareketler: 0, ayarlar: 0 },
   };
+
+  function loadUiPrefs() {
+    try {
+      const u = JSON.parse(localStorage.getItem(UI_KEY) || 'null');
+      if (!u || typeof u !== 'object') return;
+      if (MOV_MODES.includes(u.movMode)) state.movMode = u.movMode;
+      if (MOV_SCOPES.includes(u.movScope)) state.movScope = u.movScope;
+    } catch (_) { /* yoksay */ }
+  }
+  function saveUiPrefs() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ movMode: state.movMode, movScope: state.movScope })); } catch (_) { /* yoksay */ }
+  }
 
   /* ------------------------------------------------------------
      Tema
@@ -910,14 +928,23 @@
     </div>`;
   }
 
-  function txRowHTML(t, showDate = false) {
+  function txRowHTML(t, showDate = false, opts = {}) {
     const c = catOf(t.type, t.category);
     const sign = t.type === 'income' ? '+' : '−';
-    const sub = [showDate ? dateLabel(t.date) : '', t.note].filter(Boolean).join(' · ');
+    let title, sub;
+    if (opts.inDescGroup) {
+      // Açıklama grubunun içinde: üstte tarih, altta kategori adı
+      title = dateLabel(t.date);
+      sub = c.name;
+    } else {
+      const note = opts.hideNote ? '' : t.note;
+      title = c.name;
+      sub = [showDate ? dateLabel(t.date) : '', note].filter(Boolean).join(' · ');
+    }
     return `<button type="button" class="tx" data-act="tx-edit" data-id="${esc(t.id)}">
       <span class="tx-ic ${t.type}" aria-hidden="true">${esc(c.icon)}</span>
       <span class="tx-main">
-        <span class="tx-title">${esc(c.name)}</span>
+        <span class="tx-title">${esc(title)}</span>
         ${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}
       </span>
       <span class="tx-amt ${t.type}">${sign}${fmtAmount(t.amount)}</span>
@@ -982,20 +1009,37 @@
   /* ------------------------------------------------------------
      Hareketler sekmesi
      ------------------------------------------------------------ */
+  function isGroupedView() { return state.movMode === 'desc' || state.movMode === 'cat'; }
+  function isAllTimeScope() { return isGroupedView() && state.movScope === 'all'; }
+
   function renderMovements() {
+    const grouped = isGroupedView();
+    const showMonthNav = !grouped || state.movScope === 'month';
+    const segBtn = (mode, label) => `<button type="button" class="mov-seg-btn ${state.movMode === mode ? 'on' : ''}" data-act="mov-mode" data-mode="${mode}" aria-pressed="${state.movMode === mode}">${label}</button>`;
+    const scopeBtn = (scope, label) => `<button type="button" class="scope-chip ${state.movScope === scope ? 'on' : ''}" data-act="mov-scope" data-scope="${scope}" aria-pressed="${state.movScope === scope}">${label}</button>`;
     return `<header class="top"><h1>Hareketler</h1></header>
-      ${monthNavHTML()}
+      <div class="mov-seg" role="group" aria-label="Görünüm">
+        ${segBtn('list', 'Liste')}${segBtn('desc', 'Açıklama')}${segBtn('cat', 'Kategori')}
+      </div>
+      ${grouped ? `<div class="scope-row" role="group" aria-label="Gruplama kapsamı">
+        ${scopeBtn('all', 'Tüm zamanlar')}${scopeBtn('month', 'Bu ay')}
+        <span class="scope-note">${state.movScope === 'all' ? 'Tüm aylar birlikte' : 'Seçili ay'}</span>
+      </div>` : ''}
+      ${showMonthNav ? monthNavHTML() : ''}
       <div class="search">
         ${icon('search')}
         <input id="searchInput" class="search-input" type="search" placeholder="Açıklama veya kategori ara" value="${esc(state.search)}" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Ara">
         <button type="button" class="icon-btn search-clear" id="searchClear" data-act="search-clear" aria-label="Aramayı temizle" ${state.search ? '' : 'hidden'}>${icon('x')}</button>
       </div>
-      <div id="movementsList" class="movements-list">${movementsListHTML()}</div>`;
+      <div id="movementsList" class="movements-list ${grouped ? 'grouped' : ''}">${movementsListHTML()}</div>`;
   }
 
-  function filteredMonthTx() {
-    const { y, m } = state.month;
-    let list = sortTxDesc(monthTx(y, m));
+  /** Seçili görünüm/kapsam + arama metnine göre süzülmüş kayıtlar (en yeni önce) */
+  function filteredListTx() {
+    let base;
+    if (isAllTimeScope()) base = store.data.transactions.slice();
+    else { const { y, m } = state.month; base = monthTx(y, m); }
+    let list = sortTxDesc(base);
     const q = norm(state.search.trim());
     if (q) {
       list = list.filter((t) => {
@@ -1008,9 +1052,103 @@
     return list;
   }
 
+  /** Açıklaması boş kayıtlarda grup adı kategori adı olur ("yemek" → Yemek kategorisiyle aynı grupta) */
+  function descLabelOf(t) {
+    const n = String(t.note || '').trim().replace(/\s+/g, ' ');
+    return n || catOf(t.type, t.category).name;
+  }
+
+  /**
+   * Kayıtları gruplar.
+   *  - 'desc': aynı açıklama metni (büyük/küçük harf ve boşluk farkı gözetmeden) tek grupta
+   *  - 'cat' : aynı kategori (gelir/gider ayrı) tek grupta
+   * Dönüş: [{ key, label, icon, items, count, inc, exp, income, expense, net, volume, latest }]
+   */
+  function buildGroups(list, mode) {
+    const map = new Map();
+    for (const t of list) {
+      const c = catOf(t.type, t.category);
+      let key, label;
+      if (mode === 'cat') {
+        key = `c:${t.type}:${t.category}`;
+        label = c.name;
+      } else {
+        label = descLabelOf(t);
+        key = 'd:' + trLower(label);
+      }
+      let g = map.get(key);
+      if (!g) {
+        g = { key, label, items: [], count: 0, inc: 0, exp: 0, income: 0, expense: 0, net: 0, volume: 0, latest: t.date, icons: new Map(), labels: new Map() };
+        map.set(key, g);
+      }
+      g.items.push(t);
+      g.labels.set(label, (g.labels.get(label) || 0) + 1);
+      g.count++;
+      if (t.type === 'income') { g.income += t.amount; g.inc++; } else { g.expense += t.amount; g.exp++; }
+      g.volume += t.amount;
+      g.icons.set(c.icon, (g.icons.get(c.icon) || 0) + 1);
+      if (t.date > g.latest) g.latest = t.date;
+    }
+    const groups = Array.from(map.values());
+    for (const g of groups) {
+      g.net = g.income - g.expense;
+      // Gruptaki en sık kullanılan kategori simgesi
+      let bestIcon = '📌', bestCount = -1;
+      for (const [ic, n] of g.icons) { if (n > bestCount) { bestCount = n; bestIcon = ic; } }
+      g.icon = bestIcon;
+      // Görünen ad: en sık kullanılan yazım; eşitlikte "Selçuk" gibi karışık/doğal yazım, en sonda BÜYÜK HARF
+      let bestLabel = g.label, bestScore = -1;
+      for (const [lab, n] of g.labels) {
+        const letters = lab.replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, '');
+        const hasUpper = /[A-ZÇĞİÖŞÜ]/.test(letters);
+        const hasLower = /[a-zçğıöşü]/.test(letters);
+        const styleScore = (hasUpper && hasLower) ? 2 : (hasLower ? 1 : 0);
+        const score = n * 10 + styleScore;
+        if (score > bestScore) { bestScore = score; bestLabel = lab; }
+      }
+      g.label = bestLabel;
+    }
+    // En çok hareketin (toplam tutarın) olduğu grup üstte; eşitlikte en yeni tarih, sonra ad
+    groups.sort((a, b) => (b.volume - a.volume) || (a.latest < b.latest ? 1 : a.latest > b.latest ? -1 : 0) || a.label.localeCompare(b.label, 'tr'));
+    return groups;
+  }
+
+  function groupSubText(g) {
+    if (g.inc > 0 && g.exp > 0) return `${g.count} kayıt · ${g.exp} gider, ${g.inc} gelir`;
+    return `${g.count} kayıt`;
+  }
+
+  function groupsListHTML(list, mode) {
+    const groups = buildGroups(list, mode);
+    const byDesc = mode === 'desc';
+    return groups.map((g) => {
+      const open = state.expandedGroups.has(g.key);
+      const netText = `${g.net > 0 ? '+' : g.net < 0 ? '−' : ''}${fmtAmount(Math.abs(g.net))}`;
+      const netCls = g.net > 0 ? 'pos' : g.net < 0 ? 'neg' : '';
+      const rows = open
+        ? `<div class="grp-rows">${g.items.map((t) => (byDesc ? txRowHTML(t, true, { inDescGroup: true }) : txRowHTML(t, true))).join('')}</div>`
+        : '';
+      return `<div class="grp-card ${open ? 'open' : ''}">
+        <button type="button" class="grp-head" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${open}">
+          <span class="grp-ic ${byDesc ? '' : g.items[0].type}" aria-hidden="true">${esc(g.icon)}</span>
+          <span class="grp-main">
+            <span class="grp-title">${esc(g.label)}</span>
+            <span class="grp-sub">${groupSubText(g)}</span>
+          </span>
+          <span class="grp-right">
+            <span class="grp-amt ${netCls}">${netText}</span>
+            <span class="grp-chev">${icon('chevR')}</span>
+          </span>
+        </button>
+        ${rows}
+      </div>`;
+    }).join('');
+  }
+
   function movementsListHTML() {
-    const list = filteredMonthTx();
+    const list = filteredListTx();
     const { y, m } = state.month;
+    const grouped = isGroupedView();
     if (!list.length) {
       if (state.search.trim()) {
         return `<div class="list-card"><div class="empty">
@@ -1019,14 +1157,17 @@
           <div class="empty-sub">“${esc(state.search.trim())}” ile eşleşen bir kayıt yok. Farklı bir kelime dene.</div>
         </div></div>`;
       }
+      const title = isAllTimeScope() ? 'Henüz hiç kayıt yok' : `${MONTHS[m]} ${y} için kayıt yok`;
       return `<div class="list-card"><div class="empty">
         <div class="empty-ic" aria-hidden="true">🧾</div>
-        <div class="empty-title">${MONTHS[m]} ${y} için kayıt yok</div>
+        <div class="empty-title">${title}</div>
         <div class="empty-sub">Yeni bir gelir veya gider eklemek için + düğmesine dokun; fişten otomatik okumak istersen aşağıdaki bağlantıyı kullan.</div>
         <button type="button" class="btn primary" data-act="open-add">${icon('plus')}<span>Kayıt Ekle</span></button>
         <div class="link-inline"><button type="button" class="link" data-act="receipt-open">veya fişten ekle</button></div>
       </div></div>`;
     }
+    if (grouped) return groupsListHTML(list, state.movMode);
+
     const groups = new Map();
     for (const t of list) {
       if (!groups.has(t.date)) groups.set(t.date, []);
@@ -1622,6 +1763,7 @@
       localStorage.removeItem(DATA_KEY);
       localStorage.removeItem(AUTH_KEY);
       localStorage.removeItem(TIP_KEY);
+      localStorage.removeItem(UI_KEY);
     } catch (_) { /* yoksay */ }
     closeAllSheets();
     location.reload();
@@ -2245,6 +2387,34 @@
         case 'open-add': openTxSheet(null); break;
         case 'receipt-open': openReceiptPicker(); break;
         case 'goto-tx': switchTab('hareketler'); break;
+        case 'mov-mode': {
+          const m = el.dataset.mode;
+          if (MOV_MODES.includes(m) && state.movMode !== m) {
+            state.movMode = m;
+            state.expandedGroups.clear();
+            saveUiPrefs();
+            renderView({ scroll: 0 });
+          }
+          break;
+        }
+        case 'mov-scope': {
+          const s = el.dataset.scope;
+          if (MOV_SCOPES.includes(s) && state.movScope !== s) {
+            state.movScope = s;
+            state.expandedGroups.clear();
+            saveUiPrefs();
+            renderView({ scroll: 0 });
+          }
+          break;
+        }
+        case 'group-toggle': {
+          const k = el.dataset.key;
+          if (!k) break;
+          if (state.expandedGroups.has(k)) state.expandedGroups.delete(k); else state.expandedGroups.add(k);
+          const listEl = $('#movementsList');
+          if (listEl) listEl.innerHTML = movementsListHTML();
+          break;
+        }
         case 'tx-edit': {
           const t = store.data.transactions.find((x) => x.id === el.dataset.id);
           if (t) openTxSheet(t);
@@ -2430,6 +2600,7 @@
      ------------------------------------------------------------ */
   function init() {
     store.load();
+    loadUiPrefs();
     applyTheme();
     auth = loadAuth();
 
