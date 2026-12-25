@@ -1111,6 +1111,132 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; d
 .grp-card.open .grp-chev { transform: rotate(-90deg); }
 .grp-rows { border-top: 1px solid var(--line); }
 .movements-list.grouped .grp-rows .tx { padding-left: 13px; }
+.grp-chev.go { transform: none; color: var(--text-3); }
+
+/* --- Hesap defteri: kişi/hesap sayfaları --- */
+.acc-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 12px 11px 13px;
+  text-align: left;
+  background: transparent;
+  transition: background .12s ease;
+}
+.acc-row:active { background: var(--surface-2); }
+.acc-row + .acc-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 63px;
+  right: 12px;
+  height: 1px;
+  background: var(--line);
+}
+.acc-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  line-height: 1;
+  background: var(--surface-2);
+  flex: none;
+}
+.acc-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.acc-name {
+  font-size: 15.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acc-sub {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.acc-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.acc-net {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.acc-net.pos { color: var(--income); }
+.acc-net.neg { color: var(--expense); }
+.acc-net.zero { color: var(--text-3); font-weight: 600; }
+.acc-row .chev .ic { width: 17px; height: 17px; }
+.acc-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--card-shadow);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.acc-hint .ic { width: 18px; height: 18px; margin-top: 1px; color: var(--primary); flex: none; }
+.acc-hint strong { color: var(--text); font-weight: 700; }
+
+.page-top { justify-content: flex-start; gap: 2px; margin-bottom: 12px; }
+.page-top .page-back { width: 42px; height: 42px; margin-left: -8px; color: var(--primary); }
+.page-top .page-back .ic { width: 26px; height: 26px; stroke-width: 2.2; }
+.page-top .page-title {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acc-add-row { display: flex; gap: 10px; margin-top: 12px; }
+.acc-add {
+  flex: 1;
+  height: 52px;
+  padding: 0 10px;
+  border-radius: 17px;
+  font-size: 15.5px;
+}
+.acc-add .ic { width: 19px; height: 19px; stroke-width: 2.4; }
+.acc-add.income { background: var(--income-soft); color: var(--income); }
+.acc-add.expense { background: var(--expense-soft); color: var(--expense); }
+.acc-add.income:active { filter: brightness(.96); }
+.acc-add.expense:active { filter: brightness(.96); }
+.acc-legend {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 12px 4px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.acc-legend .ic { width: 15px; height: 15px; margin-top: 2px; flex: none; color: var(--text-3); }
+.acc-legend strong { color: var(--text); font-weight: 700; }
 
 /* --- Üstte yüzen + düğmesi --- */
 .fab {

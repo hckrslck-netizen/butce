@@ -10,6 +10,7 @@ Sade, hızlı ve çevrimdışı çalışan gelir gider takibi. Uygulama değildi
 - **Gelir / Gider kartlarına dokun:** Özet'teki Gelir veya Gider kartı doğrudan o türle ekleme ekranını açar (tutar alanı odaklı).
 - **Kategori zorunlu değil:** Sadece açıklama yazıp kaydedebilirsin (0 ₺ kayıt; bakiyeyi etkilemez, listelerde görünür). Kategori seçmezsen açıklamadan otomatik tahmin edilir (ör. "market" → Market, "maaş" → Maaş), olmazsa "Diğer"; formda hangi kategorinin seçileceği canlı gösterilir.
 - **Sık kullanılanlar:** Özet ekranında en az 2 kez aynı açıklama+kategori+tutarla girilen kalemler (ör. "Selçuk −500,00 ₺") tek dokunuşla bugünün tarihine eklenir; yanlışsa "Geri Al". Hiç tekrar yoksa "Son kullanılanlar" gösterilir.
+- **Hesap defteri (kişi sayfaları):** Açıklamasına bir kişi/hesap adı yazılan kayıtlar (ör. "Selçuk") o kişi için bir **alınan / verilen** sayfası açar: sayfada Alınan (gelir), Verilen (gider), bakiye ve tüm kayıtlar; Özet'teki "Hesaplar" bölümünden tek dokunuşla ulaşılır.
 - Yedekleme: JSON yedeği (Paylaş veya indir), CSV dışa aktarma, yedekten geri yükleme.
 
 ## Kurulum (iPhone)
@@ -61,6 +62,15 @@ Her grup kartında kayıt sayısı ve net toplam (gelir − gider) görünür; k
 - **Sadece açıklama:** Tutar boş bırakılırsa 0 ₺ olarak kaydedilir (açıklama zorunlu). 0 ₺ kayıtlar gelir/gider toplamını ve bakiyeyi değiştirmez; listede "0,00 ₺" olarak gri görünür.
 - **Otomatik kategori:** Kategori seçilmezse açıklamadaki kelimelere bakılır ("market" → Market, "kahve" → Yemek, "maaş/prim" → Maaş, "elektrik" → Fatura…). Eşleşme yoksa "Diğer" seçilir. Formda "Kategori seçmedin; açıklamadan 🛒 Market seçilecek" gibi canlı ipucu görünür; bir çipe dokunursan senin seçimin geçerli olur.
 - **Sık kullanılanlar:** Aynı tür + kategori + tutar + açıklama (büyük/küçük harf farkı gözetilmez) en az iki kez kullanıldıysa Özet'te "Sık kullanılanlar" altında çıkar. Dokununca bugünün tarihine eklenir; ekranda "Geri Al" ile tek dokunuşla geri alabilirsin. Tekrar olmayan kalemler için "Son kullanılanlar" (son 4) gösterilir.
+
+## Hesap defteri (kişi/hesap sayfaları)
+
+Her açıklama bir "hesap" gibi çalışır. Bir kaydın açıklamasına **Selçuk** yazdıysan (büyük/küçük harf fark etmez: selçuk, SELÇUK) Selçuk için bir sayfa oluşur.
+
+- **Özet → Hesaplar:** en yüksek hacimli 5 hesap listelenir. Her satırda *Alınan* (o adla yazılmış gelirler), *Verilen* (giderler) ve net bakiye (yeşil = alınan fazla, kırmızı = verilen fazla) görünür. "Tümü (N)" bağlantısı Hareketler → Açıklama görünümünü açar; oradaki her grup da sayfasını açar.
+- **Hesap sayfası:** Üstte **hesap bakiyesi** (Alınan − Verilen), iki kart (Alınan / Verilen) ve **Alınan Ekle** / **Verilen Ekle** düğmeleri. Düğmeler o kişinin adıyla ve daha önce kullandığın kategorisiyle ön doldurulmuş formu açar. Altta kayıtlar gün gün listelenir; satıra dokunursan düzenler, silersen **Geri Al** ile geri getirirsin.
+- **Ana ekran defteri:** Özet'teki Kalan bakiye / Gelir / Gider her zaman **tüm** kayıtların hesabıdır (seçili ay için). Kişi sayfaları aynı kayıtların kişi bazlı görünümüdür; sayfadan eklediğin gelir/gider ana ekran toplamlarına da yansır. "Hesaplar" bölümü ise aydan bağımsız, tüm zamanların toplamını gösterir.
+- Açıklaması boş kayıtlar (ve yalnızca kategori adıyla gruplananlar) hesap sayfası oluşturmaz; Hareketler → Açıklama'da yerinde açılır.
 
 ## Gizlilik
 

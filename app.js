@@ -13,7 +13,7 @@
   const AUTH_KEY = 'butce.auth.v1';
   const TIP_KEY = 'butce.tip.v1';
   const UI_KEY = 'butce.ui.v1';
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   const MOV_MODES = ['list', 'desc', 'cat'];
   const MOV_SCOPES = ['all', 'month'];
   const PBKDF2_ITER = 150000;
@@ -382,6 +382,8 @@
     movMode: 'list',        // 'list' | 'desc' (açıklamaya göre) | 'cat' (kategoriye göre)
     movScope: 'all',        // 'all' (tüm zamanlar) | 'month' (seçili ay) — yalnızca gruplu görünümde
     expandedGroups: new Set(),
+    page: null,             // açık hesap/kişi sayfası: { key, label }
+    pageBack: null,         // sayfadan dönülecek sekme ve kaydırma konumu
     unlocked: false,
     scroll: { ozet: 0, hareketler: 0, ayarlar: 0 },
   };
@@ -1114,6 +1116,27 @@
         <div class="fav-list">${picks.items.map(favChipHTML).join('')}</div>
       </section>` : '';
 
+    // Hesap defteri: kişi/hesap sayfaları (açıklaması yazılmış kayıtlardan)
+    const accs = buildAccounts(5);
+    const hasAnyTx = store.data.transactions.length > 0;
+    let accsHTML = '';
+    if (accs.total) {
+      accsHTML = `<section class="section accs-section" aria-label="Hesaplar">
+        <div class="section-head">
+          <h2>Hesaplar</h2>
+          ${accs.total > accs.items.length
+            ? `<button type="button" class="link" data-act="goto-accounts">Tümü (${accs.total})</button>`
+            : `<span class="section-hint">Tüm zamanlar · ${accs.total} hesap</span>`}
+        </div>
+        <div class="list-card acc-list">${accs.items.map(accRowHTML).join('')}</div>
+      </section>`;
+    } else if (hasAnyTx) {
+      accsHTML = `<section class="section accs-section" aria-label="Hesaplar">
+        <div class="section-head"><h2>Hesaplar</h2></div>
+        <div class="acc-hint">${icon('info')}<span>Kişi sayfası nasıl oluşur? Bir kaydın açıklamasına kişi/hesap adı yaz (ör. <strong>Selçuk</strong>). O ad için <strong>alınan / verilen</strong> sayfası burada açılır.</span></div>
+      </section>`;
+    }
+
     return `<header class="top"><h1>Özet</h1></header>
       ${showTip ? `<div class="tip" id="installTip">
         <div class="tip-text"><strong>Ana ekrana ekle:</strong> Tarayıcının <em>Paylaş</em> düğmesine dokun, <em>Ana Ekrana Ekle</em>\'yi seç. Uygulama gibi tam ekran açılır.</div>
@@ -1139,6 +1162,7 @@
       </div>
       <button type="button" class="btn primary block btn-add" data-act="open-add">${icon('plus')}<span>Yeni Kayıt Ekle</span></button>
       <button type="button" class="btn secondary block btn-receipt" data-act="receipt-open">${icon('camera')}<span>Fişten Ekle</span></button>
+      ${accsHTML}
       ${favsHTML}
       <section class="section">
         <div class="section-head">
@@ -1227,12 +1251,14 @@
       }
       let g = map.get(key);
       if (!g) {
-        g = { key, label, items: [], count: 0, inc: 0, exp: 0, income: 0, expense: 0, net: 0, volume: 0, latest: t.date, icons: new Map(), labels: new Map() };
+        g = { key, label, items: [], count: 0, inc: 0, exp: 0, income: 0, expense: 0, net: 0, volume: 0, latest: t.date, icons: new Map(), labels: new Map(), noteCount: 0 };
         map.set(key, g);
       }
       g.items.push(t);
       g.labels.set(label, (g.labels.get(label) || 0) + 1);
       g.count++;
+      // Açıklaması elle yazılmış kayıt sayısı: yalnızca bunların grubunun "kişi/hesap sayfası" olur
+      if (mode !== 'cat' && String(t.note || '').trim()) g.noteCount++;
       if (t.type === 'income') { g.income += t.amount; g.inc++; } else { g.expense += t.amount; g.exp++; }
       g.volume += t.amount;
       g.icons.set(c.icon, (g.icons.get(c.icon) || 0) + 1);
@@ -1267,18 +1293,160 @@
     return `${g.count} kayıt`;
   }
 
+  /* ------------------------------------------------------------
+     Hesap defteri: kişi/hesap sayfaları (açıklama = hesap adı)
+     Bir kişinin sayfası: o açıklamayla girilen "alınan" (gelir) ve
+     "verilen" (gider) kayıtları + toplamları. Ana ekrandaki gelir/gider
+     hesapları değişmez; sayfalar aynı kayıtların kişi bazlı görünümüdür.
+     ------------------------------------------------------------ */
+
+  /** Tüm kayıtların açıklamaya göre grupları; yalnızca en az bir açıklamalı kaydı olanlar (sayfası olanlar) */
+  function accountGroups() {
+    return buildGroups(sortTxDesc(store.data.transactions), 'desc').filter((g) => g.noteCount > 0);
+  }
+  function buildAccounts(limit = 5) {
+    const all = accountGroups();
+    return { total: all.length, items: limit ? all.slice(0, limit) : all };
+  }
+  function findAccountGroup(key) {
+    if (!key) return null;
+    return accountGroups().find((g) => g.key === key) || null;
+  }
+
+  /** Bir hesapta o türde (gelir/gider) en çok kullanılan kategori: hızlı eklemede ön seçim */
+  function suggestedAccountCategory(group, type) {
+    if (!group) return null;
+    const counts = new Map();
+    for (const t of group.items) {
+      if (t.type !== type) continue;
+      counts.set(t.category, (counts.get(t.category) || 0) + 1);
+    }
+    let best = null, n = 0;
+    for (const [id, c] of counts) { if (c > n) { n = c; best = id; } }
+    return best;
+  }
+
+  function openAccount(key, label) {
+    if (!key) return;
+    state.pageBack = { tab: state.tab, scroll: window.scrollY };
+    state.page = { key, label: label || key };
+    renderView({ scroll: 0 });
+  }
+  function closeAccountPage() {
+    const back = state.pageBack;
+    state.page = null;
+    state.pageBack = null;
+    renderView({ scroll: back && back.tab === state.tab ? back.scroll : 0 });
+  }
+
+  function accRowHTML(g) {
+    const netCls = g.net > 0 ? 'pos' : g.net < 0 ? 'neg' : 'zero';
+    return `<button type="button" class="acc-row" data-act="account-open" data-key="${esc(g.key)}" data-label="${esc(g.label)}" aria-label="${esc(g.label)} hesap sayfasını aç">
+      <span class="acc-ic" aria-hidden="true">${esc(g.icon)}</span>
+      <span class="acc-main">
+        <span class="acc-name">${esc(g.label)}</span>
+        <span class="acc-sub">Alınan ${fmtAmount(g.income).replace(' ', '\u00a0')} · Verilen ${fmtAmount(g.expense).replace(' ', '\u00a0')}</span>
+      </span>
+      <span class="acc-right">
+        <span class="acc-net ${netCls}">${fmtSigned(g.net)}</span>
+        <span class="chev">${icon('chevR')}</span>
+      </span>
+    </button>`;
+  }
+
+  /** Kayıtları güne göre kartlara böler (hesap sayfası için) */
+  function dayGroupsHTML(items) {
+    const groups = new Map();
+    for (const t of items) {
+      if (!groups.has(t.date)) groups.set(t.date, []);
+      groups.get(t.date).push(t);
+    }
+    let html = '';
+    for (const [date, arr] of groups) {
+      const sum = arr.reduce((a, t) => a + (t.type === 'income' ? t.amount : -t.amount), 0);
+      const sumText = `${sum > 0 ? '+' : sum < 0 ? '−' : ''}${fmtAmount(Math.abs(sum))}`;
+      html += `<div class="day-card">
+        <div class="day-head"><span>${esc(dateLabel(date))}</span><span class="day-sum ${sum > 0 ? 'pos' : ''}">${sumText}</span></div>
+        <div class="day-rows">${arr.map((t) => txRowHTML(t, false, { hideNote: true })).join('')}</div>
+      </div>`;
+    }
+    return html;
+  }
+
+  function renderAccountPage() {
+    const page = state.page;
+    const g = findAccountGroup(page.key);
+    const label = g ? g.label : (page.label || '');
+    const income = g ? g.income : 0;
+    const expense = g ? g.expense : 0;
+    const net = income - expense;
+    const count = g ? g.count : 0;
+    const inc = g ? g.inc : 0;
+    const exp = g ? g.exp : 0;
+    const items = g ? g.items : [];
+    const netWord = !count ? 'Kayıt yok' : net > 0 ? 'Alınan fazla' : net < 0 ? 'Verilen fazla' : 'Eşit';
+    const listHTML = items.length
+      ? dayGroupsHTML(items)
+      : `<div class="list-card"><div class="empty">
+          <div class="empty-ic" aria-hidden="true">📒</div>
+          <div class="empty-title">Bu hesapta henüz kayıt yok</div>
+          <div class="empty-sub">Aşağıdaki düğmelerle <strong>${esc(label)}</strong> için alınan (gelir) veya verilen (gider) ekleyebilirsin.</div>
+        </div></div>`;
+
+    return `<header class="top page-top">
+        <button type="button" class="icon-btn page-back" data-act="page-back" aria-label="Geri dön">${icon('chevL')}</button>
+        <h1 class="page-title">${esc(label)}</h1>
+        <span class="head-spacer" aria-hidden="true"></span>
+      </header>
+      <section class="balance-card acc-card" aria-label="Hesap bakiyesi">
+        <div class="balance-label">Hesap bakiyesi · Alınan − Verilen</div>
+        <div class="balance-amount">${fmtSigned(net)}</div>
+        <div class="balance-foot">${netWord}${count ? ` · ${count} kayıt` : ''}</div>
+      </section>
+      <div class="stat-grid">
+        <div class="stat">
+          <div class="stat-top"><span class="stat-ic income">${icon('up')}</span><span class="stat-label">Alınan</span></div>
+          <div class="stat-amount income">${fmtAmount(income)}</div>
+          <div class="stat-sub">${inc} kayıt (gelir)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-top"><span class="stat-ic expense">${icon('down')}</span><span class="stat-label">Verilen</span></div>
+          <div class="stat-amount expense">${fmtAmount(expense)}</div>
+          <div class="stat-sub">${exp} kayıt (gider)</div>
+        </div>
+      </div>
+      <div class="acc-add-row">
+        <button type="button" class="btn acc-add income" data-act="acc-add" data-type="income">${icon('plus')}<span>Alınan Ekle</span></button>
+        <button type="button" class="btn acc-add expense" data-act="acc-add" data-type="expense">${icon('plus')}<span>Verilen Ekle</span></button>
+      </div>
+      <p class="acc-legend">${icon('info')}<span><strong>Alınan</strong> bu hesaba yazılan gelirlerdir, <strong>Verilen</strong> bu hesaba yazılan giderlerdir. Aynı kayıtlar ana ekrandaki gelir/gider toplamına da dahildir.</span></p>
+      <section class="section">
+        <div class="section-head">
+          <h2>Kayıtlar</h2>
+          ${count ? `<span class="section-hint">${count} kayıt</span>` : ''}
+        </div>
+        ${listHTML}
+      </section>`;
+  }
+
   function groupsListHTML(list, mode) {
     const groups = buildGroups(list, mode);
     const byDesc = mode === 'desc';
     return groups.map((g) => {
-      const open = state.expandedGroups.has(g.key);
+      // Açıklama görünümünde en az bir açıklamalı kaydı olan grup = kişi/hesap sayfası vardır
+      const canPage = byDesc && g.noteCount > 0;
+      const open = canPage ? false : state.expandedGroups.has(g.key);
       const netText = `${g.net > 0 ? '+' : g.net < 0 ? '−' : ''}${fmtAmount(Math.abs(g.net))}`;
       const netCls = g.net > 0 ? 'pos' : g.net < 0 ? 'neg' : '';
       const rows = open
-        ? `<div class="grp-rows">${g.items.map((t) => (byDesc ? txRowHTML(t, true, { inDescGroup: true }) : txRowHTML(t, true))).join('')}</div>`
+        ? `<div class="grp-rows">${g.items.map((t) => txRowHTML(t, true)).join('')}</div>`
         : '';
+      const headAttrs = canPage
+        ? `data-act="account-open" data-key="${esc(g.key)}" data-label="${esc(g.label)}" aria-label="${esc(g.label)} hesap sayfasını aç"`
+        : `data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${open}"`;
+      const chevCls = canPage ? 'grp-chev go' : 'grp-chev';
       return `<div class="grp-card ${open ? 'open' : ''}">
-        <button type="button" class="grp-head" data-act="group-toggle" data-key="${esc(g.key)}" aria-expanded="${open}">
+        <button type="button" class="grp-head" ${headAttrs}>
           <span class="grp-ic ${byDesc ? '' : g.items[0].type}" aria-hidden="true">${esc(g.icon)}</span>
           <span class="grp-main">
             <span class="grp-title">${esc(g.label)}</span>
@@ -1286,7 +1454,7 @@
           </span>
           <span class="grp-right">
             <span class="grp-amt ${netCls}">${netText}</span>
-            <span class="grp-chev">${icon('chevR')}</span>
+            <span class="${chevCls}">${icon('chevR')}</span>
           </span>
         </button>
         ${rows}
@@ -1423,11 +1591,12 @@
     const view = $('#view');
     if (!view) return;
     const prevY = window.scrollY;
-    if (state.tab === 'ozet') view.innerHTML = renderSummary();
+    if (state.page) view.innerHTML = renderAccountPage();
+    else if (state.tab === 'ozet') view.innerHTML = renderSummary();
     else if (state.tab === 'hareketler') view.innerHTML = renderMovements();
     else view.innerHTML = renderSettings();
     const fab = $('#fab');
-    if (fab) fab.hidden = state.tab === 'ayarlar';
+    if (fab) fab.hidden = state.tab === 'ayarlar' || !!state.page;
     $$('.tab').forEach((b) => {
       const on = b.dataset.tab === state.tab;
       b.classList.toggle('active', on);
@@ -1439,8 +1608,14 @@
 
   function switchTab(tab) {
     if (!['ozet', 'hareketler', 'ayarlar'].includes(tab)) return;
-    if (tab === state.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    state.scroll[state.tab] = window.scrollY;
+    const wasPage = !!state.page;
+    if (wasPage) { state.page = null; state.pageBack = null; }   // açık hesap sayfasını kapat
+    if (tab === state.tab) {
+      if (wasPage) { renderView({ scroll: 0 }); return; }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (!wasPage) state.scroll[state.tab] = window.scrollY;
     state.tab = tab;
     renderView({ scroll: state.scroll[tab] || 0 });
   }
@@ -1561,9 +1736,13 @@
       $('#txDelete').hidden = true;
       $('#txAmount').value = prefill.amount != null ? fmtInput(prefill.amount) : '';
     } else {
-      // Boş yeni kayıt; tür önceden seçilebilir (Gelir/Gider kartlarına dokununca)
+      // Boş yeni kayıt; tür, açıklama ve kategori önceden doldurulabilir
+      // (Gelir/Gider kartları; hesap sayfasındaki "Alınan Ekle" / "Verilen Ekle")
       const type = prefill && prefill.type === 'income' ? 'income' : 'expense';
-      draft = { id: null, type, category: null, date: todayISO(), note: '' };
+      const cats = store.data.categories[type] || [];
+      const preCat = prefill && prefill.category && cats.some((c) => c.id === prefill.category) ? prefill.category : null;
+      const preNote = prefill && prefill.note ? String(prefill.note).trim().replace(/\s+/g, ' ').slice(0, MAX_NOTE) : '';
+      draft = { id: null, type, category: preCat, date: todayISO(), note: preNote };
       $('#txTitle').textContent = type === 'income' ? 'Yeni Gelir' : 'Yeni Gider';
       $('#txSave').textContent = 'Kaydet';
       $('#txDelete').hidden = true;
@@ -2590,6 +2769,29 @@
         case 'receipt-open': openReceiptPicker(); break;
         case 'quick-add-type': openTxSheet(null, { type: el.dataset.type === 'income' ? 'income' : 'expense' }); break;
         case 'quick-add': { const p = findQuickPick(el.dataset.key); if (p) quickAddFromPick(p); break; }
+        case 'account-open': openAccount(el.dataset.key, el.dataset.label); break;
+        case 'page-back': closeAccountPage(); break;
+        case 'acc-add': {
+          const g = state.page ? findAccountGroup(state.page.key) : null;
+          const type = el.dataset.type === 'income' ? 'income' : 'expense';
+          openTxSheet(null, {
+            type,
+            note: g ? g.label : (state.page ? state.page.label : ''),
+            category: suggestedAccountCategory(g, type),
+          });
+          break;
+        }
+        case 'goto-accounts': {
+          state.movMode = 'desc';
+          state.movScope = 'all';
+          state.expandedGroups.clear();
+          saveUiPrefs();
+          state.page = null;
+          state.pageBack = null;
+          state.tab = 'hareketler';
+          renderView({ scroll: 0 });
+          break;
+        }
         case 'goto-tx': switchTab('hareketler'); break;
         case 'mov-mode': {
           const m = el.dataset.mode;
