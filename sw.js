@@ -1,5 +1,5 @@
-/* Bütçe — çevrimdışı önbellek (service worker) */
-const CACHE = 'butce-v5';
+﻿/* BÃ¼tÃ§e â€” Ã§evrimdÄ±ÅŸÄ± Ã¶nbellek (service worker) */
+const CACHE = 'butce-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -48,7 +48,7 @@ async function refresh(request) {
       else await cache.put(request, res.clone());
     }
   } catch (_) {
-    /* çevrimdışı: önbellekteki kopya kullanılmaya devam eder */
+    /* Ã§evrimdÄ±ÅŸÄ±: Ã¶nbellekteki kopya kullanÄ±lmaya devam eder */
   }
 }
 
@@ -70,7 +70,7 @@ self.addEventListener('fetch', (event) => {
       }
       return res;
     } catch (_) {
-      return new Response('Çevrimdışısın ve bu içerik henüz önbellekte yok.', {
+      return new Response('Ã‡evrimdÄ±ÅŸÄ±sÄ±n ve bu iÃ§erik henÃ¼z Ã¶nbellekte yok.', {
         status: 503,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
       });

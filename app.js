@@ -13,12 +13,16 @@
   const AUTH_KEY = 'butce.auth.v1';
   const TIP_KEY = 'butce.tip.v1';
   const UI_KEY = 'butce.ui.v1';
-  const APP_VERSION = '1.4.0';
+  const NUDGE_KEY = 'butce.nudge.v1';
+  const APP_VERSION = '1.5.0';
   const MOV_MODES = ['list', 'desc', 'cat'];
   const MOV_SCOPES = ['all', 'month'];
   const PBKDF2_ITER = 150000;
   const MAX_AMOUNT = 999999999;           // kuruş: 9.999.999,99 ₺
   const MAX_NOTE = 120;
+  const MAX_DESC = 160;                   // kayıt açıklaması (detay)
+  const MAX_RELATED = 60;                 // ilgili hesap adı (başka sayfada da görünsün)
+  const BACKUP_REMIND_MS = 7 * 24 * 3600 * 1000;   // 7 günde bir yedek hatırlatması
   const MAX_TXS = 100000;
   const LOCK_AFTER_MS = 20000;            // uygulamadan 20 sn'den uzun ayrılınca kilitle
   const MAX_FAILS_BEFORE_LOCK = 5;
@@ -272,9 +276,10 @@
       if (!type) continue;
       const amount = Math.round(Number(t.amount));
       if (!Number.isFinite(amount) || amount < 0 || amount > MAX_AMOUNT) continue;
-      const note = typeof t.note === 'string' ? t.note.trim().slice(0, MAX_NOTE) : '';
-      // Tutarsız (0 ₺) kayıt yalnızca bir açıklaması varsa geçerlidir
-      if (amount === 0 && !note) continue;
+      const note = typeof t.note === 'string' ? t.note.trim().replace(/\s+/g, ' ').slice(0, MAX_NOTE) : '';
+      const desc = typeof t.desc === 'string' ? t.desc.trim().replace(/\s+/g, ' ').slice(0, MAX_DESC) : '';
+      // Tutarsız (0 ₺) kayıt yalnızca bir açıklaması/notu varsa geçerlidir
+      if (amount === 0 && !note && !desc) continue;
       if (!parseISO(t.date)) continue;
       let id = typeof t.id === 'string' && t.id ? t.id.slice(0, 64) : uid();
       if (ids.has(id)) id = uid();
@@ -285,7 +290,10 @@
         category = fallback.id;
       }
       const createdAt = Number.isFinite(Number(t.createdAt)) ? Number(t.createdAt) : Date.now();
-      out.push({ id, type, amount, category, note, date: t.date, createdAt });
+      // İlgili hesap: başka bir hesabın sayfasında da görünmesini sağlar (kendisiyle aynıysa yok sayılır)
+      let related = typeof t.related === 'string' ? t.related.trim().replace(/\s+/g, ' ').slice(0, MAX_RELATED) : '';
+      if (related && trLower(related) === trLower(note)) related = '';
+      out.push({ id, type, amount, category, note, desc, related, date: t.date, createdAt });
     }
     return out;
   }
@@ -932,31 +940,46 @@
     </div>`;
   }
 
+  /** Hesap sayfasında bir kaydın ilgili hesap etiketi ("→ Selçuk", "↔ Ferit") */
+  function relatedTag(t, pageLabel) {
+    const rel = String(t.related || '').trim();
+    if (!rel) return '';
+    const own = String(t.note || '').trim();
+    const page = String(pageLabel || '').trim();
+    const relL = trLower(rel), ownL = trLower(own), pageL = trLower(page);
+    if (pageL && relL === pageL && ownL !== pageL) return '↔ ' + own;   // bu sayfaya ilgili hesap üzerinden geldi
+    if (!pageL || ownL === pageL) return (t.type === 'expense' ? '→ ' : '← ') + rel;
+    return '↔ ' + rel;
+  }
+
   function txRowHTML(t, showDate = false, opts = {}) {
     const c = catOf(t.type, t.category);
     const sign = t.type === 'income' ? '+' : '−';
     let title, sub;
-    if (opts.inDescGroup) {
-      // Açıklama grubunun içinde: üstte tarih, altta kategori adı
-      title = dateLabel(t.date);
-      sub = c.name;
-    } else {
-      const note = opts.hideNote ? '' : t.note;
+    if (opts.accountPage) {
+      // Hesap sayfası: başlık kategori, alt satır ilgili hesap etiketi + açıklama
       title = c.name;
-      sub = [showDate ? dateLabel(t.date) : '', note].filter(Boolean).join(' · ');
+      sub = [relatedTag(t, opts.pageLabel), t.desc].filter(Boolean).join(' · ');
+    } else {
+      title = c.name;
+      sub = [showDate ? dateLabel(t.date) : '', t.note, t.desc].filter(Boolean).join(' · ');
     }
     const zero = !(t.amount > 0);
     const amt = zero
       ? `<span class="tx-amt zero">${fmtAmount(0)}</span>`
       : `<span class="tx-amt ${t.type}">${sign}${fmtAmount(t.amount)}</span>`;
-    return `<button type="button" class="tx" data-act="tx-edit" data-id="${esc(t.id)}">
-      <span class="tx-ic ${t.type}" aria-hidden="true">${esc(c.icon)}</span>
-      <span class="tx-main">
-        <span class="tx-title">${esc(title)}</span>
-        ${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}
-      </span>
-      ${amt}
-    </button>`;
+    // Satır kaydırılabilir: sola kaydırınca "Sil" düğmesi çıkar
+    return `<div class="swipe" data-id="${esc(t.id)}">
+      <div class="swipe-act"><button type="button" class="swipe-del" data-act="tx-delete" data-id="${esc(t.id)}" aria-label="${esc(title)} kaydını sil">${icon('trash')}<span>Sil</span></button></div>
+      <button type="button" class="tx" data-act="tx-edit" data-id="${esc(t.id)}">
+        <span class="tx-ic ${t.type}" aria-hidden="true">${esc(c.icon)}</span>
+        <span class="tx-main">
+          <span class="tx-title">${esc(title)}</span>
+          ${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}
+        </span>
+        ${amt}
+      </button>
+    </div>`;
   }
 
   /* ------------------------------------------------------------
@@ -1071,7 +1094,7 @@
     const has = (id) => cats.some((c) => c.id === id);
     const category = has(pick.category) ? pick.category : (has(guessCategoryId(pick.type, pick.note)) ? guessCategoryId(pick.type, pick.note) : fallbackCategoryId(pick.type));
     if (!category) { showToast('Kategori bulunamadı.', null, true); return; }
-    const t = { id: uid(), type: pick.type, amount: pick.amount, category, note: pick.note || '', date: todayISO(), createdAt: Date.now() };
+    const t = { id: uid(), type: pick.type, amount: pick.amount, category, note: pick.note || '', desc: '', related: '', date: todayISO(), createdAt: Date.now() };
     store.data.transactions.push(t);
     if (!store.save()) { store.data.transactions.pop(); return; }
     // Eklenen kayıt görünsün diye bugünün ayına geç
@@ -1119,6 +1142,28 @@
     // Hesap defteri: kişi/hesap sayfaları (açıklaması yazılmış kayıtlardan)
     const accs = buildAccounts(5);
     const hasAnyTx = store.data.transactions.length > 0;
+
+    // iCloud yedek hatırlatması: hiç yedek yoksa ya da son yedek 7 günden eskiyse
+    const lastBackup = Number(store.data.lastBackupAt) || 0;
+    let nudgeHidden = false;
+    try {
+      const n = Number(localStorage.getItem(NUDGE_KEY) || 0);
+      nudgeHidden = !!n && (Date.now() - n < BACKUP_REMIND_MS);
+    } catch (_) { /* yoksay */ }
+    const needBackup = hasAnyTx && !nudgeHidden && (!lastBackup || Date.now() - lastBackup > BACKUP_REMIND_MS);
+    let nudgeHTML = '';
+    if (needBackup) {
+      const days = lastBackup ? Math.max(1, Math.floor((Date.now() - lastBackup) / 86400000)) : 0;
+      nudgeHTML = `<section class="backup-nudge" aria-label="iCloud yedek hatırlatması">
+        <span class="backup-nudge-ic" aria-hidden="true">☁️</span>
+        <span class="backup-nudge-main">
+          <span class="backup-nudge-title">Yedeğini iCloud'a al</span>
+          <span class="backup-nudge-sub">${lastBackup ? `Son yedek ${days} gün önce.` : 'Henüz yedek almadın.'} Telefon değişirse kayıtlar kaybolmasın.</span>
+          <button type="button" class="btn primary backup-nudge-btn" data-act="backup-json">iCloud'a Yedekle</button>
+        </span>
+        <button type="button" class="icon-btn tip-x" data-act="backup-nudge-close" aria-label="Hatırlatmayı kapat">${icon('x')}</button>
+      </section>`;
+    }
     let accsHTML = '';
     if (accs.total) {
       accsHTML = `<section class="section accs-section" aria-label="Hesaplar">
@@ -1133,7 +1178,7 @@
     } else if (hasAnyTx) {
       accsHTML = `<section class="section accs-section" aria-label="Hesaplar">
         <div class="section-head"><h2>Hesaplar</h2></div>
-        <div class="acc-hint">${icon('info')}<span>Kişi sayfası nasıl oluşur? Bir kaydın açıklamasına kişi/hesap adı yaz (ör. <strong>Selçuk</strong>). O ad için <strong>alınan / verilen</strong> sayfası burada açılır.</span></div>
+        <div class="acc-hint">${icon('info')}<span>Kişi sayfası nasıl oluşur? Bir kaydın <strong>Kişi / Hesap</strong> alanına ad yaz (ör. <strong>Selçuk</strong>). O ad için <strong>alınan (gelen) / verilen (giden)</strong> sayfası burada açılır.</span></div>
       </section>`;
     }
 
@@ -1162,6 +1207,7 @@
       </div>
       <button type="button" class="btn primary block btn-add" data-act="open-add">${icon('plus')}<span>Yeni Kayıt Ekle</span></button>
       <button type="button" class="btn secondary block btn-receipt" data-act="receipt-open">${icon('camera')}<span>Fişten Ekle</span></button>
+      ${nudgeHTML}
       ${accsHTML}
       ${favsHTML}
       <section class="section">
@@ -1192,7 +1238,7 @@
     const scopeBtn = (scope, label) => `<button type="button" class="scope-chip ${state.movScope === scope ? 'on' : ''}" data-act="mov-scope" data-scope="${scope}" aria-pressed="${state.movScope === scope}">${label}</button>`;
     return `<header class="top"><h1>Hareketler</h1></header>
       <div class="mov-seg" role="group" aria-label="Görünüm">
-        ${segBtn('list', 'Liste')}${segBtn('desc', 'Açıklama')}${segBtn('cat', 'Kategori')}
+        ${segBtn('list', 'Liste')}${segBtn('desc', 'Hesap')}${segBtn('cat', 'Kategori')}
       </div>
       ${grouped ? `<div class="scope-row" role="group" aria-label="Gruplama kapsamı">
         ${scopeBtn('all', 'Tüm zamanlar')}${scopeBtn('month', 'Bu ay')}
@@ -1219,6 +1265,8 @@
         const c = catOf(t.type, t.category);
         return norm(c.name).includes(q)
           || norm(t.note).includes(q)
+          || norm(t.desc).includes(q)
+          || norm(t.related).includes(q)
           || norm(t.type === 'income' ? 'gelir' : 'gider').includes(q);
       });
     }
@@ -1239,30 +1287,36 @@
    */
   function buildGroups(list, mode) {
     const map = new Map();
-    for (const t of list) {
-      const c = catOf(t.type, t.category);
-      let key, label;
-      if (mode === 'cat') {
-        key = `c:${t.type}:${t.category}`;
-        label = c.name;
-      } else {
-        label = descLabelOf(t);
-        key = 'd:' + trLower(label);
-      }
+    const addTo = (key, label, t, kind) => {
       let g = map.get(key);
       if (!g) {
-        g = { key, label, items: [], count: 0, inc: 0, exp: 0, income: 0, expense: 0, net: 0, volume: 0, latest: t.date, icons: new Map(), labels: new Map(), noteCount: 0 };
+        g = { key, label, items: [], seen: new Set(), count: 0, inc: 0, exp: 0, income: 0, expense: 0, net: 0, volume: 0, latest: t.date, icons: new Map(), labels: new Map(), noteCount: 0 };
         map.set(key, g);
       }
+      if (g.seen.has(t.id)) return;
+      g.seen.add(t.id);
+      const c = catOf(t.type, t.category);
       g.items.push(t);
       g.labels.set(label, (g.labels.get(label) || 0) + 1);
       g.count++;
-      // Açıklaması elle yazılmış kayıt sayısı: yalnızca bunların grubunun "kişi/hesap sayfası" olur
-      if (mode !== 'cat' && String(t.note || '').trim()) g.noteCount++;
+      // Kişi/hesap adı yazılmış (ya da ilgili hesap olarak bağlanmış) kayıt: grup sayfası açar
+      if (kind !== 'plain') g.noteCount++;
       if (t.type === 'income') { g.income += t.amount; g.inc++; } else { g.expense += t.amount; g.exp++; }
       g.volume += t.amount;
       g.icons.set(c.icon, (g.icons.get(c.icon) || 0) + 1);
       if (t.date > g.latest) g.latest = t.date;
+    };
+    for (const t of list) {
+      if (mode === 'cat') {
+        addTo(`c:${t.type}:${t.category}`, catOf(t.type, t.category).name, t, 'plain');
+        continue;
+      }
+      // 'desc' (hesap) görünümü: kayıt kendi hesabında (note) ve varsa ilgili hesapta (related) görünür
+      const note = String(t.note || '').trim().replace(/\s+/g, ' ');
+      const rel = String(t.related || '').trim().replace(/\s+/g, ' ');
+      if (note) addTo(accKeyOf(note), note, t, 'own');
+      else addTo(accKeyOf(descLabelOf(t)), descLabelOf(t), t, 'plain');   // açıklamasız → kategori adıyla
+      if (rel && trLower(rel) !== trLower(note)) addTo(accKeyOf(rel), rel, t, 'rel');
     }
     const groups = Array.from(map.values());
     for (const g of groups) {
@@ -1300,7 +1354,13 @@
      hesapları değişmez; sayfalar aynı kayıtların kişi bazlı görünümüdür.
      ------------------------------------------------------------ */
 
-  /** Tüm kayıtların açıklamaya göre grupları; yalnızca en az bir açıklamalı kaydı olanlar (sayfası olanlar) */
+  function accKeyOf(label) { return 'd:' + trLower(String(label || '').trim()); }
+
+  /**
+   * Kişi/hesap sayfaları için gruplar: 'Hesap' görünümünün tüm zamanlar gruplarından,
+   * en az bir kişi/hesap adı (note) ya da ilgili hesap (related) bağlantısı olanlar.
+   * Bir kayıt kendi hesabında (note) ve varsa ilgili hesapta (related) görünür.
+   */
   function accountGroups() {
     return buildGroups(sortTxDesc(store.data.transactions), 'desc').filter((g) => g.noteCount > 0);
   }
@@ -1311,6 +1371,18 @@
   function findAccountGroup(key) {
     if (!key) return null;
     return accountGroups().find((g) => g.key === key) || null;
+  }
+
+  /** Formdaki "İlgili hesap" önerileri: var olan hesap adları (kendi adı hariç) */
+  function accountLabelSuggestions(excludeLabel) {
+    const ex = trLower(String(excludeLabel || '').trim());
+    const out = [];
+    for (const g of accountGroups()) {
+      if (trLower(g.label) === ex) continue;
+      out.push(g.label);
+      if (out.length >= 8) break;
+    }
+    return out;
   }
 
   /** Bir hesapta o türde (gelir/gider) en çok kullanılan kategori: hızlı eklemede ön seçim */
@@ -1355,7 +1427,7 @@
   }
 
   /** Kayıtları güne göre kartlara böler (hesap sayfası için) */
-  function dayGroupsHTML(items) {
+  function dayGroupsHTML(items, pageLabel) {
     const groups = new Map();
     for (const t of items) {
       if (!groups.has(t.date)) groups.set(t.date, []);
@@ -1367,7 +1439,7 @@
       const sumText = `${sum > 0 ? '+' : sum < 0 ? '−' : ''}${fmtAmount(Math.abs(sum))}`;
       html += `<div class="day-card">
         <div class="day-head"><span>${esc(dateLabel(date))}</span><span class="day-sum ${sum > 0 ? 'pos' : ''}">${sumText}</span></div>
-        <div class="day-rows">${arr.map((t) => txRowHTML(t, false, { hideNote: true })).join('')}</div>
+        <div class="day-rows">${arr.map((t) => txRowHTML(t, false, { accountPage: true, pageLabel })).join('')}</div>
       </div>`;
     }
     return html;
@@ -1386,11 +1458,11 @@
     const items = g ? g.items : [];
     const netWord = !count ? 'Kayıt yok' : net > 0 ? 'Alınan fazla' : net < 0 ? 'Verilen fazla' : 'Eşit';
     const listHTML = items.length
-      ? dayGroupsHTML(items)
+      ? dayGroupsHTML(items, label)
       : `<div class="list-card"><div class="empty">
           <div class="empty-ic" aria-hidden="true">📒</div>
           <div class="empty-title">Bu hesapta henüz kayıt yok</div>
-          <div class="empty-sub">Aşağıdaki düğmelerle <strong>${esc(label)}</strong> için alınan (gelir) veya verilen (gider) ekleyebilirsin.</div>
+          <div class="empty-sub">Aşağıdaki düğmelerle <strong>${esc(label)}</strong> için alınan (gelen) veya verilen (giden) ekleyebilirsin. İstersen açıklama yazabilir, "İlgili hesap" ile başka bir sayfada da gösterebilirsin.</div>
         </div></div>`;
 
     return `<header class="top page-top">
@@ -1419,7 +1491,7 @@
         <button type="button" class="btn acc-add income" data-act="acc-add" data-type="income">${icon('plus')}<span>Alınan Ekle</span></button>
         <button type="button" class="btn acc-add expense" data-act="acc-add" data-type="expense">${icon('plus')}<span>Verilen Ekle</span></button>
       </div>
-      <p class="acc-legend">${icon('info')}<span><strong>Alınan</strong> bu hesaba yazılan gelirlerdir, <strong>Verilen</strong> bu hesaba yazılan giderlerdir. Aynı kayıtlar ana ekrandaki gelir/gider toplamına da dahildir.</span></p>
+      <p class="acc-legend">${icon('info')}<span><strong>Alınan</strong> (gelen) bu hesaba yazılan gelirlerdir, <strong>Verilen</strong> (giden) bu hesaba yazılan giderlerdir. Bir kaydı <strong>İlgili hesap</strong> seçerek başka bir sayfada da gösterebilirsin. Satırı sola kaydırarak silebilirsin. Aynı kayıtlar ana ekrandaki gelir/gider toplamına da dahildir.</span></p>
       <section class="section">
         <div class="section-head">
           <h2>Kayıtlar</h2>
@@ -1549,17 +1621,17 @@
       </section>
 
       <section class="card">
-        <div class="card-title">Yedekleme</div>
+        <div class="card-title">Yedekleme · iCloud</div>
         <button type="button" class="row row-btn" data-act="backup-json">
-          <div class="row-main"><div class="row-label">Yedek al</div><div class="row-sub">Tüm kayıtları tek dosyada sakla (JSON)</div></div>
+          <div class="row-main"><div class="row-label">iCloud'a Yedekle</div><div class="row-sub">Paylaş → "Dosyalar'a Kaydet" → iCloud Drive</div></div>
+          <span class="chev">${icon('chevR')}</span>
+        </button>
+        <button type="button" class="row row-btn" data-act="restore-open">
+          <div class="row-main"><div class="row-label">iCloud'dan Geri Yükle</div><div class="row-sub">Dosyalar → iCloud Drive'daki JSON yedeğini seç</div></div>
           <span class="chev">${icon('chevR')}</span>
         </button>
         <button type="button" class="row row-btn" data-act="backup-csv">
           <div class="row-main"><div class="row-label">CSV olarak dışa aktar</div><div class="row-sub">Excel veya Google E-Tablolar için</div></div>
-          <span class="chev">${icon('chevR')}</span>
-        </button>
-        <button type="button" class="row row-btn" data-act="restore-open">
-          <div class="row-main"><div class="row-label">Yedekten geri yükle</div><div class="row-sub">Daha önce aldığın JSON yedeğini yükle</div></div>
           <span class="chev">${icon('chevR')}</span>
         </button>
         <div class="card-note" id="backupNote">${esc(backupText)}</div>
@@ -1590,6 +1662,7 @@
     if (!state.unlocked) return;
     const view = $('#view');
     if (!view) return;
+    closeOpenSwipe();
     const prevY = window.scrollY;
     if (state.page) view.innerHTML = renderAccountPage();
     else if (state.tab === 'ozet') view.innerHTML = renderSummary();
@@ -1630,8 +1703,36 @@
   /* ------------------------------------------------------------
      Kayıt ekle / düzenle sayfası
      ------------------------------------------------------------ */
-  let draft = { id: null, type: 'expense', category: null, date: '', note: '' };
+  let draft = { id: null, type: 'expense', category: null, date: '', note: '', desc: '', related: '' };
   let draftOcr = null;   // fişten okuma bilgisi (yalnızca yeni kayıtta gösterilir)
+
+  /** Formdaki "İlgili hesap" alanı: öneri çipleri + datalist (kendi hesabı hariç) */
+  function renderRelatedSuggestions() {
+    const chips = $('#txRelatedChips');
+    const list = $('#txRelatedList');
+    if (!chips && !list) return;
+    const noteVal = ($('#txNote') && $('#txNote').value || '').trim();
+    const relatedVal = ($('#txRelated') && $('#txRelated').value || '').trim();
+    const labels = accountLabelSuggestions(noteVal).filter((l) => trLower(l) !== trLower(relatedVal));
+    if (list) list.innerHTML = labels.map((l) => `<option value="${esc(l)}"></option>`).join('');
+    if (chips) {
+      chips.innerHTML = labels.slice(0, 6).map((l) => `<button type="button" class="rel-chip" data-rel="${esc(l)}">${esc(l)}</button>`).join('');
+      chips.hidden = labels.length === 0;
+    }
+  }
+  function wireRelatedSuggestions() {
+    const chips = $('#txRelatedChips');
+    if (!chips) return;
+    chips.addEventListener('click', (e) => {
+      const b = e.target.closest('.rel-chip');
+      if (!b) return;
+      const inp = $('#txRelated');
+      if (!inp) return;
+      // Aynı öneriye tekrar dokununca temizle
+      inp.value = trLower(inp.value.trim()) === trLower(b.dataset.rel) ? '' : b.dataset.rel;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
 
   function showTxError(msg) {
     const el = $('#txErr');
@@ -1677,7 +1778,7 @@
     const cats = store.data.categories[draft.type] || [];
     const explicit = !!(draft.category && cats.some((c) => c.id === draft.category));
     if (explicit) { el.hidden = true; el.innerHTML = ''; return; }
-    const note = ($('#txNote') && $('#txNote').value || '').trim();
+    const note = (($('#txNote') && $('#txNote').value || '') + ' ' + ($('#txDesc') && $('#txDesc').value || '')).trim();
     const guessId = guessCategoryId(draft.type, note);
     const guess = guessId ? cats.find((c) => c.id === guessId) : null;
     const fb = cats.find((c) => c.id === fallbackCategoryId(draft.type));
@@ -1716,7 +1817,7 @@
     draftOcr = null;
     let focusAmount = false;
     if (tx) {
-      draft = { id: tx.id, type: tx.type, category: tx.category, date: parseISO(tx.date) ? tx.date : todayISO(), note: tx.note || '' };
+      draft = { id: tx.id, type: tx.type, category: tx.category, date: parseISO(tx.date) ? tx.date : todayISO(), note: tx.note || '', desc: tx.desc || '', related: tx.related || '' };
       $('#txTitle').textContent = 'Kaydı Düzenle';
       $('#txSave').textContent = 'Değişiklikleri Kaydet';
       $('#txDelete').hidden = false;
@@ -1729,6 +1830,7 @@
         category: prefill.category || null,
         date: prefill.date && parseISO(prefill.date) ? prefill.date : todayISO(),
         note: prefill.note || '',
+        desc: '', related: '',
       };
       draftOcr = prefill.ocr;
       $('#txTitle').textContent = 'Fişten Yeni Kayıt';
@@ -1736,13 +1838,14 @@
       $('#txDelete').hidden = true;
       $('#txAmount').value = prefill.amount != null ? fmtInput(prefill.amount) : '';
     } else {
-      // Boş yeni kayıt; tür, açıklama ve kategori önceden doldurulabilir
+      // Boş yeni kayıt; tür, kişi/hesap ve kategori önceden doldurulabilir
       // (Gelir/Gider kartları; hesap sayfasındaki "Alınan Ekle" / "Verilen Ekle")
       const type = prefill && prefill.type === 'income' ? 'income' : 'expense';
       const cats = store.data.categories[type] || [];
       const preCat = prefill && prefill.category && cats.some((c) => c.id === prefill.category) ? prefill.category : null;
       const preNote = prefill && prefill.note ? String(prefill.note).trim().replace(/\s+/g, ' ').slice(0, MAX_NOTE) : '';
-      draft = { id: null, type, category: preCat, date: todayISO(), note: preNote };
+      const preRelated = prefill && prefill.related ? String(prefill.related).trim().replace(/\s+/g, ' ').slice(0, MAX_RELATED) : '';
+      draft = { id: null, type, category: preCat, date: todayISO(), note: preNote, desc: '', related: preRelated };
       $('#txTitle').textContent = type === 'income' ? 'Yeni Gelir' : 'Yeni Gider';
       $('#txSave').textContent = 'Kaydet';
       $('#txDelete').hidden = true;
@@ -1750,11 +1853,14 @@
       focusAmount = true;
     }
     $('#txNote').value = draft.note;
+    $('#txDesc').value = draft.desc;
+    $('#txRelated').value = draft.related;
     $('#txDate').value = draft.date;
     renderOcrNote();
     hideTxError();
     renderTypeSeg();
     renderCatChips();
+    renderRelatedSuggestions();
     const body = $('#txDialog .sheet-body');
     if (body) body.scrollTop = 0;
     openSheet(dlg);
@@ -1780,6 +1886,9 @@
   function saveTxFromForm() {
     const amountRaw = $('#txAmount').value.trim();
     const note = $('#txNote').value.trim().replace(/\s+/g, ' ').slice(0, MAX_NOTE);
+    const desc = $('#txDesc').value.trim().replace(/\s+/g, ' ').slice(0, MAX_DESC);
+    let related = $('#txRelated').value.trim().replace(/\s+/g, ' ').slice(0, MAX_RELATED);
+    if (related && trLower(related) === trLower(note)) related = '';   // kendisiyle bağlantı olmaz
     let cents = 0;
     if (amountRaw) {
       const parsed = parseAmount(amountRaw);
@@ -1787,8 +1896,8 @@
       cents = parsed;
       if (cents > MAX_AMOUNT) { showTxError('Tutar çok büyük. En fazla 9.999.999,99 ₺ girebilirsin.'); return; }
     }
-    // Sadece açıklama yeterlidir; tutar boş kalırsa 0 ₺ olarak kaydedilir
-    if (cents === 0 && !note) {
+    // Sadece açıklama/not yeterlidir; tutar boş kalırsa 0 ₺ olarak kaydedilir
+    if (cents === 0 && !note && !desc) {
       showTxError(amountRaw ? 'Tutar sıfır olamaz; bir tutar gir ya da açıklama yaz.' : 'Bir tutar gir ya da açıklama yaz.');
       const target = amountRaw ? $('#txAmount') : $('#txNote');
       if (target) target.focus();
@@ -1797,11 +1906,11 @@
     const dateVal = $('#txDate').value;
     if (!parseISO(dateVal)) { showTxError('Geçerli bir tarih seç.'); return; }
 
-    // Kategori zorunlu değil: seçilmediyse açıklamadan tahmin edilir, olmazsa varsayılan ("Diğer")
+    // Kategori zorunlu değil: seçilmediyse kişi/açıklamadan tahmin edilir, olmazsa varsayılan ("Diğer")
     const cats = store.data.categories[draft.type] || [];
     let category = draft.category && cats.some((c) => c.id === draft.category) ? draft.category : null;
     const autoCat = !category;
-    if (!category) category = guessCategoryId(draft.type, note) || fallbackCategoryId(draft.type);
+    if (!category) category = guessCategoryId(draft.type, `${note} ${desc}`) || fallbackCategoryId(draft.type);
     if (!category) { showTxError('Bir kategori seç.'); return; }
     const chosen = cats.find((c) => c.id === category) || catOf(draft.type, category);
 
@@ -1809,18 +1918,19 @@
       const t = store.data.transactions.find((x) => x.id === draft.id);
       if (!t) { closeSheet($('#txDialog')); showToast('Kayıt bulunamadı.'); renderView(); return; }
       const prev = Object.assign({}, t);
-      Object.assign(t, { type: draft.type, amount: cents, category, date: dateVal, note });
+      Object.assign(t, { type: draft.type, amount: cents, category, date: dateVal, note, desc, related });
       if (!store.save()) { Object.assign(t, prev); showTxError('Kayıt yapılamadı. Cihazda yer kalmamış olabilir.'); return; }
       finishTxSheet(dateVal);
       showToast('Kayıt güncellendi');
     } else {
       if (store.data.transactions.length >= MAX_TXS) { showTxError('Kayıt sınırına ulaşıldı.'); return; }
-      const t = { id: uid(), type: draft.type, amount: cents, category, note, date: dateVal, createdAt: Date.now() };
+      const t = { id: uid(), type: draft.type, amount: cents, category, note, desc, related, date: dateVal, createdAt: Date.now() };
       store.data.transactions.push(t);
       if (!store.save()) { store.data.transactions.pop(); showTxError('Kayıt yapılamadı. Cihazda yer kalmamış olabilir.'); return; }
       finishTxSheet(dateVal);
       if (cents === 0) showToast('Açıklama kaydedildi');
       else if (autoCat) showToast(`Kayıt eklendi · ${chosen.icon} ${chosen.name}`);
+      else if (related) showToast(`Kayıt eklendi · ${related} sayfasında da görünür`);
       else showToast('Kayıt eklendi');
     }
   }
@@ -1842,6 +1952,123 @@
         if (store.save()) { renderView(); showToast('Kayıt geri getirildi'); }
       },
     });
+  }
+
+  /** Listeden / hesap sayfasından silme (kaydırarak sil): Geri Al'lı */
+  function deleteTransactionById(id) {
+    const data = store.data.transactions;
+    const idx = data.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const removed = data.splice(idx, 1)[0];
+    if (!store.save()) {
+      data.splice(idx, 0, removed);
+      showToast('Kayıt silinemedi. Tekrar dene.');
+      return;
+    }
+    closeOpenSwipe();
+    renderView();
+    showToast('Kayıt silindi', {
+      label: 'Geri Al',
+      fn: () => {
+        store.data.transactions.push(removed);
+        if (store.save()) { renderView(); showToast('Kayıt geri getirildi'); }
+      },
+    });
+  }
+
+  /* ------------------------------------------------------------
+     Kaydırarak silme (swipe-to-delete)
+     Satırı sola kaydır → "Sil" düğmesi çıkar → dokununca silinir.
+     ------------------------------------------------------------ */
+  const SWIPE_W = 88;
+  const swipe = { openEl: null, drag: null, suppressClick: false, suppressEl: null };
+
+  function setSwipeOpen(wrap, open) {
+    if (!wrap) return;
+    const tx = wrap.querySelector('.tx');
+    if (tx) tx.style.transform = '';
+    wrap.classList.toggle('open', !!open);
+    if (open) {
+      if (swipe.openEl && swipe.openEl !== wrap) setSwipeOpen(swipe.openEl, false);
+      swipe.openEl = wrap;
+    } else if (swipe.openEl === wrap) {
+      swipe.openEl = null;
+    }
+  }
+  function closeOpenSwipe() {
+    if (swipe.openEl) setSwipeOpen(swipe.openEl, false);
+  }
+
+  function wireSwipeToDelete(view) {
+    view.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      swipe.suppressClick = false;
+      swipe.suppressEl = null;
+      if (e.target.closest('.swipe-act')) return;   // "Sil" düğmesine basılırken satır açık kalsın
+      const tx = e.target.closest('.swipe > .tx');
+      if (!tx) { closeOpenSwipe(); return; }
+      const wrap = tx.parentElement;
+      if (swipe.openEl && swipe.openEl !== wrap) setSwipeOpen(swipe.openEl, false);
+      swipe.drag = {
+        wrap, tx,
+        startX: e.clientX, startY: e.clientY,
+        dx: 0, dragging: false, moved: false,
+        startOpen: wrap.classList.contains('open'),
+        pointerId: e.pointerId,
+      };
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      const d = swipe.drag;
+      if (!d || (d.pointerId != null && e.pointerId !== d.pointerId)) return;
+      const dx = e.clientX - d.startX, dy = e.clientY - d.startY;
+      if (!d.dragging) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          d.dragging = true;
+          d.tx.classList.add('dragging');
+        } else if (Math.abs(dy) > 12) {
+          swipe.drag = null;   // dikey kaydırma: listeyi kaydırmaya bırak
+          return;
+        }
+      }
+      if (d.dragging) {
+        d.moved = true;
+        const base = d.startOpen ? -SWIPE_W : 0;
+        let x = base + dx;
+        if (x > 0) x = x * 0.2;                          // sağa doğru hafif direnç
+        if (x < -SWIPE_W) x = -SWIPE_W + (x + SWIPE_W) * 0.25;   // fazla çekmeye direnç
+        d.dx = dx;
+        d.tx.style.transform = `translateX(${x}px)`;
+      }
+    });
+
+    const finish = (e) => {
+      const d = swipe.drag;
+      if (!d || (e && d.pointerId != null && e.pointerId !== d.pointerId)) return;
+      swipe.drag = null;
+      if (!d.dragging) return;
+      d.tx.classList.remove('dragging');
+      const base = d.startOpen ? -SWIPE_W : 0;
+      const x = base + d.dx;
+      setSwipeOpen(d.wrap, x < -SWIPE_W / 2);
+      // Bu hareketin ürettiği tıklamayı yut (satır düzenleme açılmasın)
+      if (d.moved) { swipe.suppressClick = true; swipe.suppressEl = d.tx; }
+    };
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+
+    // Yakalama aşamasında: kaydırma sonrası ilk tıklamayı engelle
+    view.addEventListener('click', (e) => {
+      if (swipe.suppressClick && swipe.suppressEl && e.target.closest && e.target.closest('.tx') === swipe.suppressEl) {
+        e.stopPropagation();
+        e.preventDefault();
+        swipe.suppressClick = false;
+        swipe.suppressEl = null;
+        return;
+      }
+      swipe.suppressClick = false;
+      swipe.suppressEl = null;
+    }, true);
   }
 
   /* ------------------------------------------------------------
@@ -2065,9 +2292,8 @@
     if (res === 'shared' || res === 'downloaded') {
       store.data.lastBackupAt = Date.now();
       store.save();
-      const note = $('#backupNote');
-      if (note) note.textContent = `Son yedek: ${dateTimeLabel(store.data.lastBackupAt)}`;
-      showToast(res === 'shared' ? 'Yedek hazırlandı' : 'Yedek indirildi');
+      renderView();   // "Son yedek" bilgisi ve Özet'teki hatırlatma güncellensin
+      showToast(res === 'shared' ? 'Yedek iCloud / Dosyalar için hazır' : 'Yedek indirildi');
     } else if (res === 'cancelled') {
       showToast('Yedekleme iptal edildi');
     } else {
@@ -2084,12 +2310,12 @@
   }
 
   async function exportCsv() {
-    const rows = [['Tarih', 'Tür', 'Kategori', 'Açıklama', 'Tutar (₺)']];
+    const rows = [['Tarih', 'Tür', 'Kategori', 'Kişi / Hesap', 'Tutar (₺)', 'Açıklama', 'İlgili hesap']];
     const list = sortTxDesc(store.data.transactions).reverse();
     for (const t of list) {
       const c = catOf(t.type, t.category);
       const amount = (t.type === 'expense' && t.amount > 0 ? '-' : '') + Math.floor(t.amount / 100) + ',' + pad2(t.amount % 100);
-      rows.push([t.date, t.type === 'income' ? 'Gelir' : 'Gider', c.name, t.note || '', amount]);
+      rows.push([t.date, t.type === 'income' ? 'Gelir' : 'Gider', c.name, t.note || '', amount, t.desc || '', t.related || '']);
     }
     const csv = '\uFEFF' + rows.map((r) => r.map((v, i) => csvCell(v, i !== 4)).join(';')).join('\r\n') + '\r\n';
     const res = await shareOrDownload(backupFilename('csv'), csv, 'text/csv');
@@ -2142,6 +2368,7 @@
       localStorage.removeItem(AUTH_KEY);
       localStorage.removeItem(TIP_KEY);
       localStorage.removeItem(UI_KEY);
+      localStorage.removeItem(NUDGE_KEY);
     } catch (_) { /* yoksay */ }
     closeAllSheets();
     location.reload();
@@ -2822,8 +3049,16 @@
           break;
         }
         case 'tx-edit': {
+          const wrapEl = el.closest('.swipe');
+          if (wrapEl && wrapEl.classList.contains('open')) { setSwipeOpen(wrapEl, false); break; }
           const t = store.data.transactions.find((x) => x.id === el.dataset.id);
           if (t) openTxSheet(t);
+          break;
+        }
+        case 'tx-delete': deleteTransactionById(el.dataset.id); break;
+        case 'backup-nudge-close': {
+          try { localStorage.setItem(NUDGE_KEY, String(Date.now())); } catch (_) { /* yoksay */ }
+          renderView();
           break;
         }
         case 'search-clear': {
@@ -2864,7 +3099,7 @@
       }
     });
 
-    // Arama + kayıt formu açıklama alanı
+    // Arama + kayıt formu alanları (kişi/hesap, açıklama, ilgili hesap)
     view.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'searchInput') {
         state.search = e.target.value;
@@ -2875,7 +3110,15 @@
       }
     });
     const noteInput = $('#txNote');
-    if (noteInput) noteInput.addEventListener('input', () => { hideTxError(); renderAutoCatHint(); });
+    if (noteInput) noteInput.addEventListener('input', () => { hideTxError(); renderAutoCatHint(); renderRelatedSuggestions(); });
+    const descInput = $('#txDesc');
+    if (descInput) descInput.addEventListener('input', () => { hideTxError(); renderAutoCatHint(); });
+    const relatedInput = $('#txRelated');
+    if (relatedInput) relatedInput.addEventListener('input', () => { hideTxError(); renderRelatedSuggestions(); });
+
+    // Kaydırarak silme (liste, hesap sayfası, son hareketler)
+    wireSwipeToDelete(view);
+    wireRelatedSuggestions();
 
     // Kilit ekranı tıklamaları
     $('#lockBody').addEventListener('click', async (e) => {

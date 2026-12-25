@@ -104,9 +104,21 @@
             <input id="txDate" class="input" type="date" required>
           </div>
           <div class="field grow">
-            <label class="field-label" for="txNote">Açıklama</label>
-            <input id="txNote" class="input" type="text" maxlength="120" placeholder="Örn. Selçuk" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
+            <label class="field-label" for="txNote">Kişi / Hesap <span class="opt">(sayfa açar)</span></label>
+            <input id="txNote" class="input" type="text" maxlength="120" placeholder="Örn. Selçuk" autocomplete="off" autocapitalize="sentences" enterkeyhint="next">
           </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="txDesc">Açıklama <span class="opt">(isteğe bağlı)</span></label>
+          <input id="txDesc" class="input" type="text" maxlength="160" placeholder="Örn. borç verdi, harçlık, market" autocomplete="off" autocapitalize="sentences" enterkeyhint="done">
+        </div>
+
+        <div class="field related-field">
+          <label class="field-label" for="txRelated">İlgili hesap <span class="opt">(isteğe bağlı — başka sayfada da görünsün)</span></label>
+          <input id="txRelated" class="input" type="text" maxlength="60" list="txRelatedList" placeholder="Örn. Ferit" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+          <datalist id="txRelatedList"></datalist>
+          <div class="related-suggest" id="txRelatedChips" role="group" aria-label="İlgili hesap önerileri"></div>
         </div>
 
         <div class="form-err" id="txErr" role="alert" hidden></div>
