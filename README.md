@@ -7,6 +7,9 @@ Sade, hızlı ve çevrimdışı çalışan gelir gider takibi. Uygulama değildi
 - İlk açılıştan sonra **internetsiz** çalışır.
 - **Fişten Ekle:** fişin fotoğrafını çek; tutarı, tarihi ve işletme adını cihaz içi OCR ile okur, kategoriyi (Market, Yemek, Ulaşım…) otomatik seçer ve kayıt formunu doldurur. Fotoğraf hiçbir yere gönderilmez.
 - **Gruplama (Hareketler):** *Liste* (güne göre), *Açıklama* (aynı açıklamalı kayıtlar tek grupta — ör. bütün "Selçuk"lar) ve *Kategori* (ör. bütün Market harcamaları) görünümleri; Tüm zamanlar / Bu ay kapsamı, grup toplamları, katlanır gruplar.
+- **Gelir / Gider kartlarına dokun:** Özet'teki Gelir veya Gider kartı doğrudan o türle ekleme ekranını açar (tutar alanı odaklı).
+- **Kategori zorunlu değil:** Sadece açıklama yazıp kaydedebilirsin (0 ₺ kayıt; bakiyeyi etkilemez, listelerde görünür). Kategori seçmezsen açıklamadan otomatik tahmin edilir (ör. "market" → Market, "maaş" → Maaş), olmazsa "Diğer"; formda hangi kategorinin seçileceği canlı gösterilir.
+- **Sık kullanılanlar:** Özet ekranında en az 2 kez aynı açıklama+kategori+tutarla girilen kalemler (ör. "Selçuk −500,00 ₺") tek dokunuşla bugünün tarihine eklenir; yanlışsa "Geri Al". Hiç tekrar yoksa "Son kullanılanlar" gösterilir.
 - Yedekleme: JSON yedeği (Paylaş veya indir), CSV dışa aktarma, yedekten geri yükleme.
 
 ## Kurulum (iPhone)
@@ -51,6 +54,13 @@ Fişten toplam okunamazsa form açılır ama tutar boş kalır; elle tamamlarsı
 - **Kategori:** aynı kategori (gelir/gider ayrı) tek kartta toplanır; grup simgesi kategorinin simgesidir.
 
 Her grup kartında kayıt sayısı ve net toplam (gelir − gider) görünür; karta dokununca kayıtlar açılır. **Tüm zamanlar** tüm ayları birlikte gruplar, **Bu ay** yalnızca seçili ayı. Görünüm ve kapsam tercihi cihazda hatırlanır.
+
+## Hızlı ekleme kuralları
+
+- **Gelir / Gider kartları:** Özet'te ilgili karta dokunmak o türle (Gelir ya da Gider) yeni kayıt ekranını açar; tutar alanına doğrudan yazabilirsin.
+- **Sadece açıklama:** Tutar boş bırakılırsa 0 ₺ olarak kaydedilir (açıklama zorunlu). 0 ₺ kayıtlar gelir/gider toplamını ve bakiyeyi değiştirmez; listede "0,00 ₺" olarak gri görünür.
+- **Otomatik kategori:** Kategori seçilmezse açıklamadaki kelimelere bakılır ("market" → Market, "kahve" → Yemek, "maaş/prim" → Maaş, "elektrik" → Fatura…). Eşleşme yoksa "Diğer" seçilir. Formda "Kategori seçmedin; açıklamadan 🛒 Market seçilecek" gibi canlı ipucu görünür; bir çipe dokunursan senin seçimin geçerli olur.
+- **Sık kullanılanlar:** Aynı tür + kategori + tutar + açıklama (büyük/küçük harf farkı gözetilmez) en az iki kez kullanıldıysa Özet'te "Sık kullanılanlar" altında çıkar. Dokununca bugünün tarihine eklenir; ekranda "Geri Al" ile tek dokunuşla geri alabilirsin. Tekrar olmayan kalemler için "Son kullanılanlar" (son 4) gösterilir.
 
 ## Gizlilik
 

@@ -13,7 +13,7 @@
   const AUTH_KEY = 'butce.auth.v1';
   const TIP_KEY = 'butce.tip.v1';
   const UI_KEY = 'butce.ui.v1';
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   const MOV_MODES = ['list', 'desc', 'cat'];
   const MOV_SCOPES = ['all', 'month'];
   const PBKDF2_ITER = 150000;
@@ -271,7 +271,10 @@
       const type = t.type === 'income' ? 'income' : t.type === 'expense' ? 'expense' : null;
       if (!type) continue;
       const amount = Math.round(Number(t.amount));
-      if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) continue;
+      if (!Number.isFinite(amount) || amount < 0 || amount > MAX_AMOUNT) continue;
+      const note = typeof t.note === 'string' ? t.note.trim().slice(0, MAX_NOTE) : '';
+      // Tutarsız (0 ₺) kayıt yalnızca bir açıklaması varsa geçerlidir
+      if (amount === 0 && !note) continue;
       if (!parseISO(t.date)) continue;
       let id = typeof t.id === 'string' && t.id ? t.id.slice(0, 64) : uid();
       if (ids.has(id)) id = uid();
@@ -281,7 +284,6 @@
         const fallback = categories[type].find((c) => c.id === 'diger' || c.id === 'diger-gelir') || categories[type][categories[type].length - 1];
         category = fallback.id;
       }
-      const note = typeof t.note === 'string' ? t.note.trim().slice(0, MAX_NOTE) : '';
       const createdAt = Number.isFinite(Number(t.createdAt)) ? Number(t.createdAt) : Date.now();
       out.push({ id, type, amount, category, note, date: t.date, createdAt });
     }
@@ -941,14 +943,150 @@
       title = c.name;
       sub = [showDate ? dateLabel(t.date) : '', note].filter(Boolean).join(' · ');
     }
+    const zero = !(t.amount > 0);
+    const amt = zero
+      ? `<span class="tx-amt zero">${fmtAmount(0)}</span>`
+      : `<span class="tx-amt ${t.type}">${sign}${fmtAmount(t.amount)}</span>`;
     return `<button type="button" class="tx" data-act="tx-edit" data-id="${esc(t.id)}">
       <span class="tx-ic ${t.type}" aria-hidden="true">${esc(c.icon)}</span>
       <span class="tx-main">
         <span class="tx-title">${esc(title)}</span>
         ${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}
       </span>
-      <span class="tx-amt ${t.type}">${sign}${fmtAmount(t.amount)}</span>
+      ${amt}
     </button>`;
+  }
+
+  /* ------------------------------------------------------------
+     Kategori tahmini (açıklamadan) ve sık kullanılanlar
+     ------------------------------------------------------------ */
+  const INCOME_HINTS = [
+    ['maas', ['maas', 'ucret', 'salary', 'prim', 'mesai']],
+    ['ekgelir', ['ek gelir', 'ekgelir', 'freelance', 'serbest', 'ikramiye', 'bonus', 'komisyon', 'faiz', 'temettu', 'kira']],
+    ['hediye', ['hediye', 'harclik', 'bayram']],
+  ];
+
+  /** Açıklama/yazıdan gelir-gider türüne uygun kategori kimliği tahmin eder; bulamazsa null */
+  function guessCategoryId(type, text) {
+    const cats = store.data.categories[type] || [];
+    if (!cats.length) return null;
+    const raw = String(text || '').trim();
+    if (!raw) return null;
+    const hay = ` ${norm(raw)} `.replace(/\s+/g, ' ');
+    if (!hay.trim()) return null;
+    const has = (id) => cats.some((c) => c.id === id);
+    // 1) Kullanıcının kendi kategori adı açıklamada geçiyorsa (en önce geçen ad kazanır;
+    //    "market alışverişi" → Market, "alışverişte market" → Alışveriş)
+    let best = null, bestPos = Infinity, bestLen = 0;
+    for (const c of cats) {
+      const n = norm(c.name).trim();
+      if (n.length < 3 || n === 'diger') continue;
+      const pos = hay.indexOf(n);
+      if (pos < 0) continue;
+      if (pos < bestPos || (pos === bestPos && n.length > bestLen)) { best = c.id; bestPos = pos; bestLen = n.length; }
+    }
+    if (best) return best;
+    // 2) Yerleşik anahtar kelimeler
+    const hints = type === 'income' ? INCOME_HINTS : RECEIPT_HINTS;
+    let bestScore = 0;
+    for (const [id, kws] of hints) {
+      if (!has(id)) continue;
+      let score = 0;
+      for (const kw of kws) if (keywordHit(hay, kw)) score += Math.max(2, Math.min(6, kw.trim().length));
+      if (score > bestScore) { bestScore = score; best = id; }
+    }
+    return best;
+  }
+
+  function fallbackCategoryId(type) {
+    const cats = store.data.categories[type] || [];
+    const c = cats.find((x) => x.id === 'diger' || x.id === 'diger-gelir') || cats[cats.length - 1];
+    return c ? c.id : null;
+  }
+
+  /**
+   * Hızlı ekleme önerileri.
+   * Aynı tür + kategori + açıklama + tutardan 2+ kez varsa "sık kullanılan"; hiç yoksa en son kullanılanlar.
+   * Dönüş: { mode: 'freq' | 'recent', items: [{ key, type, category, amount, note, count, label, icon, catName }] }
+   */
+  function buildQuickPicks(limit = 6) {
+    const map = new Map();
+    for (const t of store.data.transactions) {
+      const note = String(t.note || '').trim().replace(/\s+/g, ' ');
+      const key = `${t.type}|${t.category}|${t.amount}|${trLower(note)}`;
+      let f = map.get(key);
+      if (!f) {
+        f = { key, type: t.type, category: t.category, amount: t.amount, note, count: 0, last: 0 };
+        map.set(key, f);
+      }
+      f.count++;
+      const day = Date.parse(t.date + 'T00:00:00') || 0;
+      const ts = Math.max(day, Number(t.createdAt) || 0);
+      if (ts > f.last) f.last = ts;
+    }
+    const all = Array.from(map.values()).filter((f) => !(f.amount === 0 && !f.note));
+    // Sıralama: en sık kullanılan; eşitlikte toplam hacmi büyük olan; o da eşitse en yeni
+    const frequent = all.filter((f) => f.count >= 2)
+      .sort((a, b) => (b.count - a.count) || ((b.amount * b.count) - (a.amount * a.count)) || (b.last - a.last))
+      .slice(0, limit);
+    let mode = 'freq';
+    let list = frequent;
+    if (!list.length) {
+      mode = 'recent';
+      list = all.sort((a, b) => b.last - a.last).slice(0, Math.min(limit, 4));
+    }
+    const items = list.map((f) => {
+      const c = catOf(f.type, f.category);
+      return Object.assign({}, f, { icon: c.icon, label: f.note || c.name, catName: c.name });
+    });
+    return { mode, items };
+  }
+
+  function favChipHTML(f) {
+    const amt = f.amount > 0 ? `<span class="fav-amt ${f.type}">${f.type === 'income' ? '+' : '−'}${fmtAmount(f.amount)}</span>` : '';
+    const info = f.count > 1 ? `${f.count} kez` : (f.type === 'income' ? 'Gelir' : 'Gider');
+    const meta = [amt, info].filter(Boolean).join(' · ');
+    return `<button type="button" class="fav-chip" data-act="quick-add" data-key="${esc(f.key)}" aria-label="${esc(f.label)}${f.amount > 0 ? ', ' + fmtAmount(f.amount) : ''}, hemen ekle">
+      <span class="fav-ic ${f.type}" aria-hidden="true">${esc(f.icon)}</span>
+      <span class="fav-main">
+        <span class="fav-name">${esc(f.label)}</span>
+        <span class="fav-meta">${meta}</span>
+      </span>
+    </button>`;
+  }
+
+  function findQuickPick(key) {
+    if (!key) return null;
+    return buildQuickPicks(80).items.find((p) => p.key === key) || null;
+  }
+
+  /** Sık kullanılan bir kalemi tek dokunuşla bugünün tarihine ekler (Geri Al'lı) */
+  function quickAddFromPick(pick) {
+    if (!pick) return;
+    if (store.data.transactions.length >= MAX_TXS) { showToast('Kayıt sınırına ulaşıldı.', null, true); return; }
+    const cats = store.data.categories[pick.type] || [];
+    if (!cats.length) { showToast('Kategori bulunamadı.', null, true); return; }
+    const has = (id) => cats.some((c) => c.id === id);
+    const category = has(pick.category) ? pick.category : (has(guessCategoryId(pick.type, pick.note)) ? guessCategoryId(pick.type, pick.note) : fallbackCategoryId(pick.type));
+    if (!category) { showToast('Kategori bulunamadı.', null, true); return; }
+    const t = { id: uid(), type: pick.type, amount: pick.amount, category, note: pick.note || '', date: todayISO(), createdAt: Date.now() };
+    store.data.transactions.push(t);
+    if (!store.save()) { store.data.transactions.pop(); return; }
+    // Eklenen kayıt görünsün diye bugünün ayına geç
+    const d = new Date();
+    state.month = { y: d.getFullYear(), m: d.getMonth() };
+    renderView();
+    const c = catOf(t.type, t.category);
+    const label = pick.note || c.name;
+    showToast(`${label} eklendi${t.amount > 0 ? ' · ' + fmtAmount(t.amount) : ''}`, {
+      label: 'Geri Al',
+      fn: () => {
+        const i = store.data.transactions.findIndex((x) => x.id === t.id);
+        if (i < 0) return;
+        store.data.transactions.splice(i, 1);
+        if (store.save()) { renderView(); showToast('Kayıt geri alındı'); }
+      },
+    });
   }
 
   /* ------------------------------------------------------------
@@ -959,12 +1097,22 @@
     const list = monthTx(y, m);
     const t = totalsOf(list);
     const recent = sortTxDesc(list).slice(0, 3);
+    const picks = buildQuickPicks(6);
 
     const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     let tipDismissed = false;
     try { tipDismissed = localStorage.getItem(TIP_KEY) === '1'; } catch (_) { /* yoksay */ }
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
     const showTip = !standalone && !tipDismissed && isIOS;
+
+    const favsTitle = picks.mode === 'freq' ? 'Sık kullanılanlar' : 'Son kullanılanlar';
+    const favsHTML = picks.items.length ? `<section class="section favs-section" aria-label="${favsTitle}">
+        <div class="section-head">
+          <h2>${favsTitle}</h2>
+          <span class="section-hint">Dokun, hemen ekle</span>
+        </div>
+        <div class="fav-list">${picks.items.map(favChipHTML).join('')}</div>
+      </section>` : '';
 
     return `<header class="top"><h1>Özet</h1></header>
       ${showTip ? `<div class="tip" id="installTip">
@@ -978,19 +1126,20 @@
         <div class="balance-foot">${MONTHS[m]} ${y} · ${t.count} kayıt</div>
       </section>
       <div class="stat-grid">
-        <div class="stat">
-          <div class="stat-top"><span class="stat-ic income">${icon('up')}</span><span class="stat-label">Gelir</span></div>
-          <div class="stat-amount income">${fmtAmount(t.income)}</div>
-          <div class="stat-sub">${t.inc} kayıt</div>
-        </div>
-        <div class="stat">
-          <div class="stat-top"><span class="stat-ic expense">${icon('down')}</span><span class="stat-label">Gider</span></div>
-          <div class="stat-amount expense">${fmtAmount(t.expense)}</div>
-          <div class="stat-sub">${t.exp} kayıt</div>
-        </div>
+        <button type="button" class="stat stat-btn" data-act="quick-add-type" data-type="income" aria-label="Gelir ekle">
+          <span class="stat-top"><span class="stat-ic income">${icon('up')}</span><span class="stat-label">Gelir</span><span class="stat-plus" aria-hidden="true">${icon('plus')}</span></span>
+          <span class="stat-amount income">${fmtAmount(t.income)}</span>
+          <span class="stat-sub">${t.inc} kayıt · ekle</span>
+        </button>
+        <button type="button" class="stat stat-btn" data-act="quick-add-type" data-type="expense" aria-label="Gider ekle">
+          <span class="stat-top"><span class="stat-ic expense">${icon('down')}</span><span class="stat-label">Gider</span><span class="stat-plus" aria-hidden="true">${icon('plus')}</span></span>
+          <span class="stat-amount expense">${fmtAmount(t.expense)}</span>
+          <span class="stat-sub">${t.exp} kayıt · ekle</span>
+        </button>
       </div>
       <button type="button" class="btn primary block btn-add" data-act="open-add">${icon('plus')}<span>Yeni Kayıt Ekle</span></button>
       <button type="button" class="btn secondary block btn-receipt" data-act="receipt-open">${icon('camera')}<span>Fişten Ekle</span></button>
+      ${favsHTML}
       <section class="section">
         <div class="section-head">
           <h2>Son hareketler</h2>
@@ -1320,6 +1469,13 @@
     if (el) el.hidden = true;
   }
 
+  function updateNewTxTitle() {
+    if (draft.id || draftOcr) return;
+    const el = $('#txTitle');
+    if (!el) return;
+    el.textContent = draft.type === 'income' ? 'Yeni Gelir' : 'Yeni Gider';
+  }
+
   function renderTypeSeg() {
     $$('#txTypeSeg .seg-btn').forEach((b) => {
       const on = b.dataset.type === draft.type;
@@ -1328,6 +1484,7 @@
     });
     const box = $('.amount-box');
     if (box) box.dataset.type = draft.type;
+    updateNewTxTitle();
   }
 
   function renderCatChips() {
@@ -1335,6 +1492,25 @@
     if (!wrap) return;
     const cats = store.data.categories[draft.type] || [];
     wrap.innerHTML = cats.map((c) => `<button type="button" class="chip ${draft.category === c.id ? 'on' : ''}" data-cat="${esc(c.id)}" aria-pressed="${draft.category === c.id}"><span class="chip-emoji" aria-hidden="true">${esc(c.icon)}</span><span class="chip-name">${esc(c.name)}</span></button>`).join('');
+    renderAutoCatHint();
+  }
+
+  /** Kategori seçilmediyse hangi kategorinin otomatik seçileceğini canlı gösterir */
+  function renderAutoCatHint() {
+    const el = $('#txAutoCat');
+    if (!el) return;
+    const cats = store.data.categories[draft.type] || [];
+    const explicit = !!(draft.category && cats.some((c) => c.id === draft.category));
+    if (explicit) { el.hidden = true; el.innerHTML = ''; return; }
+    const note = ($('#txNote') && $('#txNote').value || '').trim();
+    const guessId = guessCategoryId(draft.type, note);
+    const guess = guessId ? cats.find((c) => c.id === guessId) : null;
+    const fb = cats.find((c) => c.id === fallbackCategoryId(draft.type));
+    const target = guess || fb;
+    if (!target) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    const how = guess ? 'açıklamadan ' : '';
+    el.innerHTML = `${icon('info')}<span>Kategori seçmedin; ${how}<strong>${esc(target.icon)} ${esc(target.name)}</strong> seçilecek.</span>`;
   }
 
   function renderOcrNote() {
@@ -1363,13 +1539,14 @@
     const dlg = $('#txDialog');
     if (!dlg) return;
     draftOcr = null;
+    let focusAmount = false;
     if (tx) {
       draft = { id: tx.id, type: tx.type, category: tx.category, date: parseISO(tx.date) ? tx.date : todayISO(), note: tx.note || '' };
       $('#txTitle').textContent = 'Kaydı Düzenle';
       $('#txSave').textContent = 'Değişiklikleri Kaydet';
       $('#txDelete').hidden = false;
       $('#txAmount').value = fmtInput(tx.amount);
-    } else if (prefill) {
+    } else if (prefill && prefill.ocr) {
       // Fişten okunan bilgilerle yeni kayıt
       draft = {
         id: null,
@@ -1378,17 +1555,20 @@
         date: prefill.date && parseISO(prefill.date) ? prefill.date : todayISO(),
         note: prefill.note || '',
       };
-      draftOcr = prefill.ocr || null;
+      draftOcr = prefill.ocr;
       $('#txTitle').textContent = 'Fişten Yeni Kayıt';
       $('#txSave').textContent = 'Kaydet';
       $('#txDelete').hidden = true;
       $('#txAmount').value = prefill.amount != null ? fmtInput(prefill.amount) : '';
     } else {
-      draft = { id: null, type: 'expense', category: null, date: todayISO(), note: '' };
-      $('#txTitle').textContent = 'Yeni Kayıt';
+      // Boş yeni kayıt; tür önceden seçilebilir (Gelir/Gider kartlarına dokununca)
+      const type = prefill && prefill.type === 'income' ? 'income' : 'expense';
+      draft = { id: null, type, category: null, date: todayISO(), note: '' };
+      $('#txTitle').textContent = type === 'income' ? 'Yeni Gelir' : 'Yeni Gider';
       $('#txSave').textContent = 'Kaydet';
       $('#txDelete').hidden = true;
       $('#txAmount').value = '';
+      focusAmount = true;
     }
     $('#txNote').value = draft.note;
     $('#txDate').value = draft.date;
@@ -1399,6 +1579,10 @@
     const body = $('#txDialog .sheet-body');
     if (body) body.scrollTop = 0;
     openSheet(dlg);
+    if (focusAmount) {
+      const amt = $('#txAmount');
+      if (amt) { try { amt.focus({ preventScroll: true }); } catch (_) { try { amt.focus(); } catch (__) { /* yoksay */ } } }
+    }
   }
 
   /** Fişten okunan tutar vb. değişince "fişten okundu" notu artık güncel değilse gizle */
@@ -1415,35 +1599,50 @@
   }
 
   function saveTxFromForm() {
-    const amountRaw = $('#txAmount').value;
-    const cents = parseAmount(amountRaw);
-    if (cents == null || cents <= 0) {
-      showTxError(amountRaw.trim() ? 'Geçerli bir tutar gir (ör. 125,50).' : 'Bir tutar gir.');
-      $('#txAmount').focus();
+    const amountRaw = $('#txAmount').value.trim();
+    const note = $('#txNote').value.trim().replace(/\s+/g, ' ').slice(0, MAX_NOTE);
+    let cents = 0;
+    if (amountRaw) {
+      const parsed = parseAmount(amountRaw);
+      if (parsed == null) { showTxError('Geçerli bir tutar gir (ör. 125,50).'); $('#txAmount').focus(); return; }
+      cents = parsed;
+      if (cents > MAX_AMOUNT) { showTxError('Tutar çok büyük. En fazla 9.999.999,99 ₺ girebilirsin.'); return; }
+    }
+    // Sadece açıklama yeterlidir; tutar boş kalırsa 0 ₺ olarak kaydedilir
+    if (cents === 0 && !note) {
+      showTxError(amountRaw ? 'Tutar sıfır olamaz; bir tutar gir ya da açıklama yaz.' : 'Bir tutar gir ya da açıklama yaz.');
+      const target = amountRaw ? $('#txAmount') : $('#txNote');
+      if (target) target.focus();
       return;
     }
-    if (cents > MAX_AMOUNT) { showTxError('Tutar çok büyük. En fazla 9.999.999,99 ₺ girebilirsin.'); return; }
-    const cats = store.data.categories[draft.type] || [];
-    if (!draft.category || !cats.some((c) => c.id === draft.category)) { showTxError('Bir kategori seç.'); return; }
     const dateVal = $('#txDate').value;
     if (!parseISO(dateVal)) { showTxError('Geçerli bir tarih seç.'); return; }
-    const note = $('#txNote').value.trim().slice(0, MAX_NOTE);
+
+    // Kategori zorunlu değil: seçilmediyse açıklamadan tahmin edilir, olmazsa varsayılan ("Diğer")
+    const cats = store.data.categories[draft.type] || [];
+    let category = draft.category && cats.some((c) => c.id === draft.category) ? draft.category : null;
+    const autoCat = !category;
+    if (!category) category = guessCategoryId(draft.type, note) || fallbackCategoryId(draft.type);
+    if (!category) { showTxError('Bir kategori seç.'); return; }
+    const chosen = cats.find((c) => c.id === category) || catOf(draft.type, category);
 
     if (draft.id) {
       const t = store.data.transactions.find((x) => x.id === draft.id);
       if (!t) { closeSheet($('#txDialog')); showToast('Kayıt bulunamadı.'); renderView(); return; }
       const prev = Object.assign({}, t);
-      Object.assign(t, { type: draft.type, amount: cents, category: draft.category, date: dateVal, note });
+      Object.assign(t, { type: draft.type, amount: cents, category, date: dateVal, note });
       if (!store.save()) { Object.assign(t, prev); showTxError('Kayıt yapılamadı. Cihazda yer kalmamış olabilir.'); return; }
       finishTxSheet(dateVal);
       showToast('Kayıt güncellendi');
     } else {
       if (store.data.transactions.length >= MAX_TXS) { showTxError('Kayıt sınırına ulaşıldı.'); return; }
-      const t = { id: uid(), type: draft.type, amount: cents, category: draft.category, note, date: dateVal, createdAt: Date.now() };
+      const t = { id: uid(), type: draft.type, amount: cents, category, note, date: dateVal, createdAt: Date.now() };
       store.data.transactions.push(t);
       if (!store.save()) { store.data.transactions.pop(); showTxError('Kayıt yapılamadı. Cihazda yer kalmamış olabilir.'); return; }
       finishTxSheet(dateVal);
-      showToast('Kayıt eklendi');
+      if (cents === 0) showToast('Açıklama kaydedildi');
+      else if (autoCat) showToast(`Kayıt eklendi · ${chosen.icon} ${chosen.name}`);
+      else showToast('Kayıt eklendi');
     }
   }
 
@@ -1710,7 +1909,7 @@
     const list = sortTxDesc(store.data.transactions).reverse();
     for (const t of list) {
       const c = catOf(t.type, t.category);
-      const amount = (t.type === 'income' ? '' : '-') + Math.floor(t.amount / 100) + ',' + pad2(t.amount % 100);
+      const amount = (t.type === 'expense' && t.amount > 0 ? '-' : '') + Math.floor(t.amount / 100) + ',' + pad2(t.amount % 100);
       rows.push([t.date, t.type === 'income' ? 'Gelir' : 'Gider', c.name, t.note || '', amount]);
     }
     const csv = '\uFEFF' + rows.map((r) => r.map((v, i) => csvCell(v, i !== 4)).join(';')).join('\r\n') + '\r\n';
@@ -2123,9 +2322,9 @@
   // İşletme/fiş metninden kategori tahmini (varsayılan kategori kimliklerine göre)
   const RECEIPT_HINTS = [
     ['market', ['migros', 'bim', 'a101', 'a 101', 'sok market', 'sok ', 'carrefour', 'sakarya market', 'file market', 'hakmar', 'macro', 'macromarket', 'tarim kredi', 'gross', 'pehlivan', 'altunbilek', 'onur market', 'seyhanlar', 'market', 'manav', 'kasap', 'sarkuteri', 'bakkal', 'kuruyemis', 'tansas', 'kipa', 'metro market', 'mopas', 'bizim toptan', 'sebze', 'meyve']],
-    ['yemek', ['restoran', 'restaurant', 'lokanta', 'kafe', 'cafe', 'kahve', 'starbucks', 'burger', 'mcdonald', 'dominos', 'pizza', 'kebap', 'kofte', 'doner', 'bufe', 'pastane', 'firin', 'simit', 'yemek', 'cay ', 'bistro', 'steak', 'sushi', 'kokorec', 'lahmacun', 'pide', 'tatli', 'dondurma', 'mado', 'baylan', 'kahve dunyasi', 'gloria jeans', 'espresso', 'kahvalti', 'corba', 'salata', 'tavuk']],
+    ['yemek', ['restoran', 'restaurant', 'lokanta', 'kafe', 'cafe', 'kahve', 'starbucks', 'burger', 'mcdonald', 'dominos', 'pizza', 'kebap', 'kofte', 'doner', 'bufe', 'pastane', 'firin', 'simit', 'yemek', 'yemegi', 'cay ', 'bistro', 'steak', 'sushi', 'kokorec', 'lahmacun', 'pide', 'tatli', 'dondurma', 'mado', 'baylan', 'kahve dunyasi', 'gloria jeans', 'espresso', 'kahvalti', 'corba', 'salata', 'tavuk']],
     ['ulasim', ['akaryakit', 'petrol', 'benzin', 'opet', 'shell', 'aytemiz', 'totalenergies', 'park ', 'otopark', 'taksi', 'bitaksi', 'uber', 'marmaray', 'metro ', 'otobus', 'istanbulkart', 'ankarakart', 'ulastirma', 'otogar', 'havaalani', 'kopru', 'hgs', 'ogs', 'lastik', 'oto yikama', 'mazot', 'motorin']],
-    ['fatura', ['elektrik', 'dogalgaz', 'dogal gaz', 'internet', 'telekom', 'vodafone', 'turkcell', 'fatura', 'enerji', 'iski', 'igdas', 'botas', 'tedas', 'abonelik', 'superonline', 'turknet', 'millenicom', 'enerjisa', 'aydem', 'gediz', 'uludag elektrik', 'su fatura']],
+    ['fatura', ['elektrik', 'elektrigi', 'dogalgaz', 'dogal gaz', 'internet', 'telekom', 'vodafone', 'turkcell', 'fatura', 'enerji', 'iski', 'igdas', 'botas', 'tedas', 'abonelik', 'superonline', 'turknet', 'millenicom', 'enerjisa', 'aydem', 'gediz', 'uludag elektrik', 'su fatura']],
     ['saglik', ['eczane', 'ecz.', 'hastane', 'klinik', 'poliklinik', 'dis hastanesi', 'dis klinigi', 'saglik', 'tip merkezi', 'laboratuvar', 'optik', 'medikal', 'vitamin']],
     ['eglence', ['sinema', 'cgv', 'cinemaximum', 'tiyatro', 'konser', 'playstation', 'steam', 'bilet', 'muze', 'bowling', 'lunapark', 'etkinlik', 'karaoke', 'oyun salonu', 'paribu']],
     ['alisveris', ['zara', 'lcw', 'lc waikiki', 'h&m', 'defacto', 'koton', 'mavi', 'boyner', 'trendyol', 'hepsiburada', 'getir', 'mediamarkt', 'media markt', 'vatan bilgisayar', 'teknosa', 'apple', 'decathlon', 'giyim', 'ayakkabi', 'canta', ' magaza ', 'kozmetik', 'gratis', 'rossmann', 'watsons', 'sephora', 'elektronik', 'mobilya', 'ev tekstili', 'sportive', 'flo ', 'kigili', 'ipekyol', 'mango']],
@@ -2134,8 +2333,11 @@
 
   function keywordHit(text, kw) {
     const t = ` ${text} `;
-    if (kw.includes(' ')) return t.includes(kw);
-    return t.includes(` ${kw} `) || t.includes(kw) && kw.length >= 6;
+    const k = String(kw || '');
+    if (!k.trim()) return false;
+    // Düz alt dizi araması: Türkçe eklerine dayanıklı ("maaşı" içinde "maas", "marketten" içinde "market").
+    // Başı/sonu boşluklu anahtar kelimeler (" magaza ", "flo ") kelime sınırı ister.
+    return t.includes(k);
   }
 
   function detectReceiptCategory(text, merchant) {
@@ -2386,6 +2588,8 @@
         case 'month-open': openMonthPicker(); break;
         case 'open-add': openTxSheet(null); break;
         case 'receipt-open': openReceiptPicker(); break;
+        case 'quick-add-type': openTxSheet(null, { type: el.dataset.type === 'income' ? 'income' : 'expense' }); break;
+        case 'quick-add': { const p = findQuickPick(el.dataset.key); if (p) quickAddFromPick(p); break; }
         case 'goto-tx': switchTab('hareketler'); break;
         case 'mov-mode': {
           const m = el.dataset.mode;
@@ -2458,7 +2662,7 @@
       }
     });
 
-    // Arama
+    // Arama + kayıt formu açıklama alanı
     view.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'searchInput') {
         state.search = e.target.value;
@@ -2468,6 +2672,8 @@
         if (clearBtn) clearBtn.hidden = !state.search;
       }
     });
+    const noteInput = $('#txNote');
+    if (noteInput) noteInput.addEventListener('input', () => { hideTxError(); renderAutoCatHint(); });
 
     // Kilit ekranı tıklamaları
     $('#lockBody').addEventListener('click', async (e) => {
